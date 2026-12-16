@@ -1,0 +1,285 @@
+// Pray With Me web app. Talks to the live API in server.js.
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const L = (() => { try { return window.localStorage; } catch (e) { return { getItem() {}, setItem() {}, removeItem() {} }; } })();
+let S = { token: L.getItem('pwm_token'), user: null, auth: 0, phone: '', dev: '', err: '', tab: 0, on: false, loc: null, radar: { members: [], spots: [], incoming: [], active: null }, sel: null, pinned: false, sos: '', chat: null, rate: '', contacts: [], mySpots: [], alarms: ['Adhan', 'Alert', 'Alert', 'Adhan', 'Alert'], done: [1, 1, 0, 0, 0], qTr: true, qLang: 'en', surah: 1, verses: null, qNote: '', qVerse: null, pMode: 'tafsir', playing: false, playV: 1, seg: 'ask', asked: null, radios: null, radioLang: 'eng', radioNow: null, adding: false, drag: null, vouchLink: '', surahs: null };
+const set = (o) => { Object.assign(S, o); render(); };
+
+async function api(method, url, body) {
+  try {
+    const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && S.token) { L.removeItem('pwm_token'); S.token = null; S.user = null; render(); }
+    return j;
+  } catch (e) { return { error: 'No connection' }; }
+}
+function where() {
+  return new Promise((res) => { if (!navigator.geolocation) return res(null); navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => res(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 20000 }); });
+}
+
+// ---------- data ----------
+const FATIHA = [
+  ['بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', 'Bismillāhir-raḥmānir-raḥīm', 'In the name of Allah, the Entirely Merciful, the Especially Merciful.'],
+  ['ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ', 'Al-ḥamdu lillāhi rabbil-ʿālamīn', '[All] praise is [due] to Allah, Lord of the worlds -'],
+  ['ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', 'Ar-raḥmānir-raḥīm', 'The Entirely Merciful, the Especially Merciful,'],
+  ['مَٰلِكِ يَوْمِ ٱلدِّينِ', 'Māliki yawmid-dīn', 'Sovereign of the Day of Recompense.'],
+  ['إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ', 'Iyyāka naʿbudu wa iyyāka nastaʿīn', 'It is You we worship and You we ask for help.'],
+  ['ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ', 'Ihdinaṣ-ṣirāṭal-mustaqīm', 'Guide us to the straight path -'],
+  ['صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ', 'Ṣirāṭal-ladhīna anʿamta ʿalayhim, ghayril-maghḍūbi ʿalayhim wa laḍ-ḍāllīn', 'The path of those upon whom You have bestowed favor, not of those who have earned [Your] anger or of those who are astray.']
+];
+const PRAYERS = [['Fajr', 'الفجر', '5:38 am'], ['Dhuhr', 'الظهر', '11:52 am'], ['Asr', 'العصر', '3:14 pm'], ['Maghrib', 'المغرب', '4:52 pm'], ['Isha', 'العشاء', '6:14 pm']];
+const ICONS = [
+  '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12L18.4 5.6"/>',
+  '<path d="M20 14.2A8.5 8.5 0 1 1 9.8 4a6.8 6.8 0 0 0 10.2 10.2z"/>',
+  '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/>',
+  '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+  '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3-6 7-6s7 2.5 7 6"/>'];
+const NAMES = ['Radar', 'Prayer', 'Quran', 'Learn', 'Me'];
+const svg = (p, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${p}</svg>`;
+
+// ---------- auth ----------
+function authView() {
+  const a = S.auth, e = S.err ? `<p style="color:#F0A397">${esc(S.err)}</p>` : '';
+  const wrap = (x) => `<div class="scroll" style="flex:1;padding:70px 24px 24px;display:flex;flex-direction:column;gap:10px">${x}</div>`;
+  if (a === 0) return wrap(`<div class="serif gold" style="font-size:48px;line-height:1.05">Pray With Me</div><p class="muted" style="font-size:17px">Find someone nearby to pray with. Nobody sees your exact spot, and nobody connects without saying yes.</p><button class="pri" data-a="auth" data-n="1" style="margin-top:16px">Get started</button>`);
+  if (a === 1) return wrap(`<h2 class="h">Safe by design</h2><p class="muted">Dots on the radar are blurred. You approve every request. You can report or block anyone, and the SOS button is always one tap away.</p><button class="chip ${S.agreed ? 'on' : ''}" data-a="agree" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">I will use Pray With Me with respect, and only to pray together.</button><button class="pri" data-a="auth" data-n="2" style="${S.agreed ? '' : 'opacity:.4'}">Continue</button>`);
+  if (a === 2) return wrap(`<h2 class="h">Create your account</h2><input id="phone" class="fld" type="tel" inputmode="tel" autocomplete="tel" placeholder="+1 555 123 4567" value="${esc(S.phone)}">${e}<button class="pri" data-a="sendcode">Send code</button>`);
+  if (a === 3) return wrap(`<h2 class="h">Enter the code</h2><p class="muted">We sent a 6-digit code to ${esc(S.phone)}.</p>${S.dev ? `<p class="gold">Text messages are not connected yet. Your code is <b>${esc(S.dev)}</b>.</p>` : ''}<input id="code" class="fld" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 digits" style="letter-spacing:.3em;font-size:22px">${e}<button class="pri" data-a="verify">Verify</button>`);
+  if (a === 4) return wrap(`<h2 class="h">About you</h2><input id="fname" class="fld" autocomplete="given-name" placeholder="Your first name" value="${esc(S.user && S.user.name)}"><div class="lbl">I am a</div><div class="row">${['brother', 'sister'].map((g) => `<button class="chip ${S.gender === g ? 'on' : ''}" data-a="gender" data-v="${g}">${g === 'brother' ? 'Brother' : 'Sister'}</button>`).join('')}</div><div class="lbl">School of thought</div><div class="row wrap">${['Hanafi', "Shafi'i", 'Maliki', 'Hanbali'].map((s) => `<button class="chip ${S.school === s ? 'on' : ''}" data-a="school" data-v="${s}">${s}</button>`).join('')}</div>${e}<button class="pri" data-a="saveprofile" style="margin-top:10px">Continue</button>`);
+  return wrap(`<h2 class="h">Almost there</h2><p class="muted">To keep everyone safe, two members vouch for you before you appear on the radar (your community can turn this on). Share this link with two people you know.</p><div class="row"><input class="fld" readonly value="${esc(location.origin + '/?vouch=' + (S.user && S.user.id))}" aria-label="Vouch link"><button class="chip" data-a="copyvouch">Copy</button></div><button class="pri" data-a="enter" style="margin-top:10px">Open the app</button>`);
+}
+
+// ---------- radar ----------
+function radarView() {
+  const R = 170, SC = R / 805, r = S.radar, sel = S.sel;
+  const pos = (m) => { let x = m.dx * SC, y = -m.dy * SC; const d = Math.hypot(x, y); if (d > R - 22) { x *= (R - 22) / d; y *= (R - 22) / d; } return `left:${((R + x) / 340) * 100}%;top:${((R + y) / 340) * 100}%`; };
+  const blips = !S.on ? '' : r.members.map((m) => `<button class="blip ${sel === 'm' + m.id ? 'on' : ''}" style="${pos(m)}" data-a="sel" data-v="m${m.id}" aria-label="Member nearby, ${m.mi} miles"><i class="r"></i><i class="d"></i></button>`
+    + (m.pin ? `<button class="blip ${sel === 'm' + m.id ? 'on' : ''}" style="${pos(m.pin)}" data-a="sel" data-v="m${m.id}" aria-label="Pinned prayer spot"><svg viewBox="0 0 24 24" fill="#0E1F17" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 21s6-5.5 6-11a6 6 0 0 0-12 0c0 5.5 6 11 6 11z"/><circle cx="12" cy="10" r="2" fill="currentColor"/></svg></button>` : '')).join('')
+    + r.spots.map((s) => `<button class="blip ${sel === 's' + s.id ? 'on' : ''}" style="${pos(s)}" data-a="sel" data-v="s${s.id}" aria-label="Prayer spot: ${esc(s.name)}"><svg viewBox="0 0 24 24" fill="#0E1F17" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" transform="rotate(45 12 12)"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg></button>`).join('');
+  const mem = r.members.find((m) => 'm' + m.id === sel), sp = r.spots.find((s) => 's' + s.id === sel);
+  let panel;
+  if (!S.on) panel = `<div class="serif" style="font-size:26px">Radar is off</div><p class="muted">Turn it on to see members within half a mile. Nobody sees you while it is off.</p>`;
+  else if (r.incoming.length) { const q = r.incoming[0]; panel = `<div class="serif" style="font-size:26px">${esc(q.from.name)} wants to pray</div><p class="muted">${esc(q.from.school)}. Vouched by ${q.from.vouches}.</p><div class="row"><button class="pri" style="flex:1" data-a="accept" data-v="${q.id}">Accept</button><button class="sec" data-a="decline" data-v="${q.id}">Not now</button></div>`; }
+  else if (r.active && r.active.mine && r.active.status === 'pending') panel = `<div class="serif" style="font-size:26px">Request sent to ${esc(r.active.other.name)}</div><p class="muted">They can accept or decline. A private chat opens if they accept.</p><button class="sec" data-a="decline" data-v="${r.active.id}" style="height:44px">Cancel request</button>`;
+  else if (mem) panel = `<div class="row" style="gap:14px;margin-bottom:12px"><div class="av">${esc(mem.name[0])}</div><div><div class="serif" style="font-size:28px;line-height:1.1">${esc(mem.name)}</div><div class="muted" style="font-size:14px">${esc(mem.school)}. Vouched by ${mem.vouches}. ${mem.mi} mi away.</div></div></div><div class="row"><button class="pri" style="flex:1" data-a="request" data-v="${mem.id}">Request to pray</button><button class="sec" data-a="sel" data-v="">Not now</button></div>`;
+  else if (sp) panel = `<div class="lbl gold">Prayer spot, ${sp.mi} mi</div><div class="serif" style="font-size:26px">${esc(sp.name)}</div><p class="muted">${esc(sp.note)}</p><div class="row"><button class="sec" data-a="sel" data-v="">Close</button></div>`;
+  else panel = `<div class="serif" style="font-size:25px;line-height:1.25">${r.members.length ? `${r.members.length} nearby. Pray together?` : 'Nobody nearby yet.'}</div><div class="row muted" style="gap:14px;margin:8px 0 10px;font-size:13px"><span>● Member</span><span>◇ Prayer spot</span></div><div class="row"><button class="chip" data-a="pin" style="height:44px;border-radius:22px">${S.pinned ? 'Remove my pin' : 'Pin where I pray'}</button><span class="muted" style="font-size:13px;flex:1">${S.pinned ? 'Others see a rough area only.' : 'Let others find you.'}</span></div>`;
+  const active = r.active && r.active.status === 'accepted' ? `<button class="pri" data-a="openchat" style="margin:0 4px 10px">Open chat with ${esc(r.active.other.name)}</button>` : '';
+  return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden">
+    <section style="padding:6px 4px 0"><div class="row" style="align-items:baseline;gap:14px"><span class="serif gold" style="font-size:48px;line-height:1.1">Asr</span><span class="serif muted" dir="rtl" style="font-size:28px">العصر</span></div><div>In 12 minutes, at 3:14 pm</div><div class="muted" style="font-size:15px">Maghrib at 4:52 pm</div></section>
+    <div class="radar" style="opacity:${S.on ? 1 : .45}"><svg viewBox="0 0 340 340" aria-hidden="true"><circle cx="170" cy="170" r="169" fill="#0E1F17" stroke="#D4A64A" stroke-opacity=".55"/><circle cx="170" cy="170" r="113" fill="none" stroke="#D4A64A" stroke-opacity=".28"/><circle cx="170" cy="170" r="56" fill="none" stroke="#D4A64A" stroke-opacity=".28"/><path d="M170 1V339M1 170H339" stroke="#D4A64A" stroke-opacity=".14"/><rect x="128" y="128" width="84" height="84" fill="none" stroke="#D4A64A" stroke-opacity=".4"/><rect x="128" y="128" width="84" height="84" fill="none" stroke="#D4A64A" stroke-opacity=".4" transform="rotate(45 170 170)"/><text x="176" y="19" font-size="12" fill="#9DB1A4">½ mi</text><text x="176" y="71" font-size="12" fill="#9DB1A4">⅓ mi</text><circle cx="170" cy="170" r="12" fill="none" stroke="#EFE8D5" stroke-opacity=".5"/><circle cx="170" cy="170" r="6" fill="#EFE8D5"/></svg>${S.on ? '<div class="sweep"></div>' : ''}${blips}</div>
+    <div style="min-height:150px;padding:0 4px">${active}${panel}${S.err ? `<p style="color:#F0A397">${esc(S.err)}</p>` : ''}</div></div>`;
+}
+
+// ---------- chat / rating ----------
+function chatView() {
+  const c = S.chat; if (!c) return '';
+  const m = (c.messages || []).map((x) => x.k === 'sys' ? `<div class="muted" style="align-self:center;font-size:13px;text-align:center">${esc(x.t)}</div>`
+    : x.k === 'loc' ? `<div class="loc" style="align-self:${x.mine ? 'flex-end' : 'flex-start'}"><div class="lbl gold">${x.mine ? 'My exact spot' : esc(c.other.name) + "'s exact spot"}</div><a href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener" style="color:#EFE8D5">Open in maps</a></div>`
+    : `<div class="msg ${x.mine ? 'me' : 'them'}">${esc(x.t)}</div>`).join('');
+  const spot = c.spot ? `<div class="loc" style="align-self:flex-start"><div class="lbl gold">${esc(c.other.name)}'s exact spot</div><a href="https://www.google.com/maps?q=${c.spot.lat},${c.spot.lng}" target="_blank" rel="noopener" style="color:#EFE8D5">Open in maps</a></div>` : '';
+  return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding-top:10px">
+    <div class="row"><div class="av">${esc(c.other.name[0])}</div><div style="flex:1"><div class="serif" style="font-size:26px;line-height:1.1">${esc(c.other.name)}</div><div class="muted" style="font-size:13px">Praying together. Closes after prayer.</div></div><button class="chip" data-a="report">Report</button></div>
+    <div id="msgs" class="scroll col" style="flex:1;min-height:0;padding:6px 4px">${spot}${m}</div>
+    <div class="row scroll" style="overflow-x:auto;flex:none"><button class="chip" data-a="quick" data-v="I am here">I am here</button><button class="chip" data-a="quick" data-v="Running late, 5 minutes">Running late</button><button class="chip" data-a="quick" data-v="Which way are you?">Which way?</button><button class="chip" data-a="shareloc" style="border-color:#8A6F2E;color:#EAC879">Share my exact spot</button></div>
+    <div class="row"><input id="msg" class="fld" placeholder="Message" aria-label="Message"><button class="pri" data-a="send" style="padding:0 18px">Send</button></div>
+    <button class="sec" data-a="finish" style="height:44px;font-size:15px">We finished praying</button></div>`;
+}
+const REASONS = ['I felt unsafe', 'They were not who they said', 'They were rude or inappropriate', 'Something else'];
+function rateView() {
+  const n = esc(S.chat ? S.chat.other.name : ''), s = S.rate;
+  if (s === 'ask') return `<div class="col" style="padding:20px 4px"><div class="serif gold" style="font-size:36px">Taqabbal Allah</div><p>How was praying with ${n}? This is private. There are no public scores.</p><button class="pri" data-a="thumbs">Thumbs up</button><button class="sec" data-a="rate" data-v="report">Report a problem</button><button data-a="endrate" style="border:0;background:none;color:#9DB1A4;height:44px;font-size:15px">Skip</button></div>`;
+  if (s === 'report') return `<div class="col" style="padding:20px 4px"><div class="serif" style="font-size:32px">What happened?</div>${REASONS.map((r, i) => `<button class="chip ${S.reason === r ? 'on' : ''}" data-a="reason" data-v="${r}" style="height:48px;border-radius:24px;text-align:left">${r}</button>`).join('')}<button class="chip ${S.block ? 'on' : ''}" data-a="block" style="height:48px;border-radius:24px;text-align:left">Also block ${n}</button><div class="row"><button class="pri" style="flex:1" data-a="sendreport">Send report</button><button class="sec" data-a="endrate">Cancel</button></div></div>`;
+  return `<div class="col" style="padding:20px 4px"><div class="serif gold" style="font-size:34px">${s === 'sent' ? 'Report sent' : 'Jazak Allahu khayran'}</div><p class="muted">${s === 'sent' ? 'We will review it. Only our team sees it.' : 'Your thumbs up is private.'}</p><button class="pri" data-a="endrate">Back to radar</button></div>`;
+}
+
+// ---------- prayer ----------
+function prayerView() {
+  const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' };
+  return `<div class="scroll" style="flex:1;padding-top:10px"><div class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div><div class="serif gold" style="font-size:34px;margin:6px 0 2px">${S.done[2] ? 7 : 6} days in a row</div><div class="muted" style="font-size:14px;margin-bottom:8px">Only you see this. Sample times for now.</div>
+  ${PRAYERS.map((p, i) => `<div class="row line" style="min-height:72px;gap:12px"><span class="pd ${S.done[i] ? 'done' : i === 2 ? 'now' : ''}"></span><div style="flex:1"><span class="serif" style="font-size:24px;color:${i === 2 && !S.done[2] ? '#EAC879' : '#EFE8D5'}">${p[0]}</span> <span class="serif muted" dir="rtl" style="font-size:18px">${p[1]}</span><div class="muted" style="font-size:14px">${p[2]}</div></div><button class="chip ${S.alarms[i] === 'Off' ? '' : 'on'}" data-a="alarm" data-v="${i}">${S.alarms[i]}</button>${i === 2 && !S.done[2] ? '<button class="pri" style="height:44px" data-a="logasr">Log prayer</button>' : ''}</div>`).join('')}
+  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(19 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">Qibla, 19° north-east</div><div class="muted" style="font-size:14px">Sample. Live compass comes next.</div></div></div></div>`;
+}
+
+// ---------- quran ----------
+const SURAH_NAMES = ['Al-Fatiha', 'Al-Baqarah', "Ali 'Imran", 'An-Nisa', "Al-Ma'idah"];
+async function loadSurah(n) {
+  S.qLoading = true; set({ surah: n, verses: null, qNote: '', playing: false, playV: 1 });
+  try {
+    const q = 'https://api.quran.com/api/v4';
+    const [a, e, t] = await Promise.all([fetch(`${q}/quran/verses/uthmani?chapter_number=${n}`).then((r) => r.json()), fetch(`${q}/quran/translations/20?chapter_number=${n}`).then((r) => r.json()), fetch(`${q}/quran/translations/57?chapter_number=${n}`).then((r) => r.json()).catch(() => ({}))]);
+    const strip = (h) => String(h || '').replace(/<sup[^>]*>.*?<\/sup>/g, '').replace(/<[^>]+>/g, '');
+    if (!a.verses || !a.verses.length) throw 0;
+    S.qLoading = false; set({ verses: a.verses.map((v, i) => [v.text_uthmani, strip(t.translations && t.translations[i] && t.translations[i].text), strip(e.translations && e.translations[i] && e.translations[i].text)]) });
+  } catch (x) { S.qLoading = false; set({ verses: n === 1 ? FATIHA : [], qNote: n === 1 ? 'Live Quran text could not load, showing built-in Al-Fatiha.' : 'Could not load this surah. Check your connection.' }); }
+}
+function quranView() {
+  if (!S.verses && !S.qNote && !S.qLoading) loadSurah(S.surah);
+  const v = S.verses || [], es = S.qLang === 'es';
+  return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding-top:8px">
+  <div class="row" style="justify-content:space-between;padding:0 4px"><div class="serif gold" style="font-size:30px">Surah ${S.surah}</div><div class="row"><button class="chip" data-a="surah" data-v="${Math.max(1, S.surah - 1)}" aria-label="Previous surah">‹</button><button class="chip" data-a="surah" data-v="${Math.min(114, S.surah + 1)}" aria-label="Next surah">›</button></div></div>
+  <div class="row scroll" style="overflow-x:auto;padding:8px 4px;flex:none"><button class="chip ${S.qTr ? 'on' : ''}" data-a="tr">Transliteration</button><button class="chip ${S.qLang === 'en' ? 'on' : ''}" data-a="qlang" data-v="en">English</button><button class="chip ${es ? 'on' : ''}" data-a="qlang" data-v="es">Español</button></div>
+  ${es ? '<div style="margin:0 4px 8px;padding:10px 14px;border:1px solid #8A6F2E;border-radius:14px;font-size:14px" class="gold">Spanish translation comes from QuranEnc once its license is confirmed. We never machine-translate the Quran.</div>' : ''}
+  ${S.qNote ? `<div class="muted" style="padding:0 4px 6px;font-size:13px">${esc(S.qNote)}</div>` : ''}
+  <div class="scroll" style="flex:1;min-height:0">${!S.verses && !S.qNote ? '<p class="muted" style="padding:20px 4px">Loading…</p>' : v.map((x, i) => `<button class="vs ${S.playing && S.playV === i + 1 ? 'on' : ''}" data-a="verse" data-v="${i + 1}"><div class="row" style="align-items:flex-start;gap:12px"><span class="muted" style="font-size:12px;width:26px;height:26px;border:1px solid #4B6F5C;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none">${i + 1}</span><div class="ar" lang="ar" style="flex:1;font-size:30px;line-height:1.9">${esc(x[0])}</div></div>${S.qTr && x[1] ? `<div style="margin:4px 0 0 38px;font-size:15px;font-style:italic;color:#D4A64A">${esc(x[1])}</div>` : ''}${!es && x[2] ? `<div style="margin:6px 0 0 38px;font-size:16px;line-height:1.5">${esc(x[2])}</div>` : ''}</button>`).join('')}</div>
+  <div class="row line" style="padding:10px 4px;flex:none"><button class="chip" data-a="prev" aria-label="Previous verse">⏮</button><button class="chip ${S.playing ? 'on' : ''}" data-a="play" style="min-width:64px">${S.playing ? 'Pause' : 'Play'}</button><button class="chip" data-a="next" aria-label="Next verse">⏭</button><div class="muted" style="font-size:14px;flex:1">Verse ${S.playV} of ${v.length || 7}<br>Reciter: Mishary Alafasy</div></div></div>`;
+}
+const SRC = { en: ['Ibn Kathir', "Ma'arif al-Qur'an"], ar: ['Al-Muyassar', 'Al-Tabari'], es: ['Mokhtasar (QuranEnc)'] };
+function sheetVerse() {
+  const n = S.qVerse; if (!n || S.tab !== 2) return '';
+  const v = (S.verses || [])[n - 1]; const pl = S.pLang || 'en', src = SRC[pl][S.pSrc || 0] || SRC[pl][0];
+  const body = S.pMode === 'tafsir' ? `<div class="row wrap" style="margin-bottom:12px">${SRC[pl].map((s, i) => `<button class="chip ${i === (S.pSrc || 0) ? 'on' : ''}" data-a="psrc" data-v="${i}">${esc(s)}</button>`).join('')}</div><div style="padding:14px 16px;border:1px solid #234535;border-radius:16px;background:#12261D;font-size:15px" class="muted">The full text of ${esc(src)} for this verse loads here, unedited and with its credit. Not connected yet.</div>`
+    : `<div class="col">${[['Sahih Muslim 395', 'Allah answers His servant after each verse of Al-Fatiha.'], ['Sahih al-Bukhari 756', 'Reciting Al-Fatiha is part of the prayer.']].map((h) => `<div style="padding:14px 16px;border:1px solid #234535;border-radius:16px;background:#12261D"><div class="gold">${h[0]}</div><div style="margin-top:4px">${h[1]}</div><div class="muted" style="font-size:13px;margin-top:6px">Full text loads from the collection (Spanish from HadeethEnc once licensed).</div></div>`).join('')}</div>`;
+  return `<div class="scrim"><div class="sheet" role="dialog" aria-label="Tafsir and hadith" style="max-height:80%;display:flex;flex-direction:column"><div class="row" style="justify-content:space-between"><div class="serif gold" style="font-size:26px">${S.surah}:${n}</div><button class="chip" data-a="closeverse">Close</button></div><div class="ar" style="font-size:26px;line-height:1.8;margin:6px 0">${esc(v ? v[0] : '')}</div><div class="row" style="margin:8px 0"><button class="chip ${S.pMode === 'tafsir' ? 'on' : ''}" data-a="pmode" data-v="tafsir" style="flex:1">Tafsir</button><button class="chip ${S.pMode === 'hadith' ? 'on' : ''}" data-a="pmode" data-v="hadith" style="flex:1">Hadith</button></div><div class="row" style="margin-bottom:10px">${[['en', 'English'], ['ar', 'العربية'], ['es', 'Español']].map((l) => `<button class="chip ${pl === l[0] ? 'on' : ''}" data-a="plang" data-v="${l[0]}">${l[1]}</button>`).join('')}</div><div class="scroll" style="min-height:0">${body}</div></div></div>`;
+}
+
+// ---------- learn ----------
+const RADIO = [['eng', 'English'], ['ar', 'العربية'], ['es', 'Español'], ['fr', 'Français'], ['tr', 'Türkçe'], ['ur', 'اردو']];
+async function loadRadios(l) {
+  S.rLoading = true; set({ radioLang: l, radios: null });
+  try { const j = await fetch(`https://mp3quran.net/api/v3/radios?language=${l}`).then((r) => r.json()); S.rLoading = false; set({ radios: (j.radios || []).slice(0, 12) }); } catch (e) { S.rLoading = false; set({ radios: [] }); }
+}
+let audio = null;
+function learnView() {
+  const seg = `<div class="row" style="padding:0 4px 10px"><button class="chip ${S.seg === 'ask' ? 'on' : ''}" data-a="seg" data-v="ask" style="flex:1">Ask</button><button class="chip ${S.seg === 'radio' ? 'on' : ''}" data-a="seg" data-v="radio" style="flex:1">Radio</button></div>`;
+  if (S.seg === 'radio') {
+    if (!S.radios && !S.rLoading) loadRadios(S.radioLang);
+    return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding-top:8px">${seg}<div class="row wrap" style="padding:0 4px 8px">${RADIO.map((r) => `<button class="chip ${S.radioLang === r[0] ? 'on' : ''}" data-a="rlang" data-v="${r[0]}" style="height:36px">${r[1]}</button>`).join('')}</div><div class="scroll" style="flex:1;padding:0 4px">${S.radios == null ? '<p class="muted">Loading stations…</p>' : S.radios.length === 0 ? '<p class="muted">Could not load stations. Check your connection.</p>' : S.radios.map((r, i) => `<div class="row line" style="min-height:56px"><div style="flex:1">${esc(r.name)}</div><button class="chip ${S.radioNow === i ? 'on' : ''}" data-a="radioplay" data-v="${i}">${S.radioNow === i ? 'Stop' : 'Play'}</button></div>`).join('')}<p class="muted" style="font-size:13px">Streams come from mp3quran.net. Permission to use them is confirmed before launch.</p></div></div>`;
+  }
+  const a = S.asked;
+  const body = !a ? `<div class="serif" style="font-size:30px">Ask about your deen.</div><p class="muted">Every answer shows its source. If there is no source, I say so. Answers follow the school you chose.</p><div class="col" style="align-items:flex-start"><button class="chip" data-a="ask" data-v="1" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">What does "actions are by intentions" mean?</button><button class="chip" data-a="ask" data-v="0" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">Can I shorten my prayer when I drive all day?</button></div>`
+    : `<div class="msg me">${esc(a.q)}</div>${a.ok ? `<div style="padding:16px;border:1px solid #234535;border-radius:18px;background:#12261D"><p>This is the first hadith in Sahih al-Bukhari, narrated by Umar ibn al-Khattab. It teaches that deeds are judged by the intention behind them.</p><div class="lbl">Sources</div><div class="row wrap" style="margin-top:8px"><span class="gold" style="padding:8px 12px;border:1px solid #8A6F2E;border-radius:16px;font-size:14px">Sahih al-Bukhari 1</span><span class="gold" style="padding:8px 12px;border:1px solid #8A6F2E;border-radius:16px;font-size:14px">Sahih Muslim 1907</span></div></div>` : `<div style="padding:16px;border:1px solid #234535;border-radius:18px;background:#12261D"><p>I do not have a source I can show you for this, so I will not guess.</p><p class="muted">Rulings like this depend on your situation and school. Please ask your imam or a scholar at a nearby mosque.</p></div>`}<button data-a="askreset" style="align-self:flex-start;border:0;background:none;color:#EAC879;height:44px;font-size:15px">Ask something else</button>`;
+  return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding-top:8px">${seg}<div class="scroll col" style="flex:1;padding:0 4px">${body}</div><div class="row" style="padding:6px 4px"><input id="ask" class="fld" placeholder="Type your question" aria-label="Your question"><button class="pri" data-a="asksend" style="padding:0 18px">Ask</button></div><p class="muted" style="font-size:12px;margin:0 4px 4px">Preview: the advisor answers only two sample questions until its source library is connected.</p></div>`;
+}
+
+// ---------- me ----------
+function meView() {
+  const u = S.user || {};
+  return `<div class="scroll col" style="flex:1;padding:8px 4px;gap:16px"><div class="row" style="gap:14px"><div class="av" style="width:64px;height:64px;font-size:32px">${esc((u.name || '?')[0])}</div><div><div class="serif" style="font-size:32px;line-height:1.1">${esc(u.name)}</div><div class="muted" style="font-size:14px">${esc(u.school)}</div><div class="gold" style="font-size:14px">Vouched by ${u.vouches || 0}</div></div></div>
+  <div><div class="lbl" style="margin-bottom:8px">Who can see me</div><div class="row">${[['everyone', 'Everyone'], ['brothers', 'Brothers'], ['sisters', 'Sisters']].map((x) => `<button class="chip ${u.audience === x[0] ? 'on' : ''}" data-a="aud" data-v="${x[0]}" style="flex:1">${x[1]}</button>`).join('')}</div></div>
+  <div><div class="lbl">Trusted contacts</div><p class="muted" style="font-size:14px">They get a text with your location if you use the emergency button.</p>${S.contacts.map((c) => `<div class="row line" style="min-height:56px"><div style="flex:1">${esc(c.name)}<div class="muted" style="font-size:13px">${esc(c.phone)}</div></div><button class="chip" data-a="delcontact" data-v="${c.id}">Remove</button></div>`).join('')}${S.contacts.length ? '' : '<p style="color:#F0A397">No contacts. The emergency button can only call 911.</p>'}<div class="col line" style="padding-top:10px"><input id="cn" class="fld" placeholder="Name"><input id="cp" class="fld" placeholder="Phone number" inputmode="tel"><button class="chip" data-a="addcontact" style="align-self:flex-start">Add a contact</button></div></div>
+  <div><div class="lbl">Prayer spots I added</div>${S.mySpots.map((s) => `<div class="line" style="padding:10px 0"><div>${esc(s.name)}</div><div class="muted" style="font-size:14px">${esc(s.note)}${s.approved ? '' : ' (waiting for review)'}</div></div>`).join('')}${S.adding ? `<div class="col line" style="padding-top:10px"><p class="muted" style="font-size:14px">Stand at the spot, then add it. It uses your current location.</p><input id="sn" class="fld" placeholder="Place name"><input id="sd" class="fld" placeholder="Quiet, clean, safe? A short note"><div class="row"><button class="pri" style="flex:1" data-a="savespot">Add to the map</button><button class="sec" data-a="cancelspot">Cancel</button></div></div>` : '<div class="line" style="padding-top:10px"><button class="chip" data-a="addspot">Add a prayer spot</button></div>'}</div>
+  <button class="sec" data-a="signout" style="height:44px;font-size:15px">Sign out</button>${S.err ? `<p style="color:#F0A397">${esc(S.err)}</p>` : ''}</div>`;
+}
+
+// ---------- shell ----------
+function render() {
+  const app = $('#app'); if (!app) return;
+  const keep = {}; app.querySelectorAll('input[id]').forEach((i) => { keep[i.id] = i.value; });
+  draw(app);
+  for (const k in keep) { const el = document.getElementById(k); if (el && !el.readOnly && keep[k] && el.value !== keep[k] && !el.defaultValue) el.value = keep[k]; }
+}
+function draw(app) {
+  if (!S.token || !S.user || S.auth > 0 && S.auth < 6 && !S.entered) { app.innerHTML = authView(); return; }
+  const focus = document.activeElement && document.activeElement.id, val = focus && document.activeElement.value;
+  let view = '';
+  if (S.tab === 0) view = S.rate ? rateView() : S.chat && S.chatOpen ? chatView() : radarView();
+  else view = [null, prayerView, quranView, learnView, meView][S.tab]();
+  const tabW = (Math.min(362, app.clientWidth - 28) - 15) / 5, base = 7.5 + (tabW - 72) / 2;
+  const lx = S.drag != null ? S.drag : base + S.tab * tabW;
+  const shown = S.drag != null ? Math.max(0, Math.min(4, Math.round((S.drag - base) / tabW))) : S.tab;
+  app.innerHTML = `<div class="hdr"><h1 style="flex:1;font-size:26px;line-height:44px;white-space:nowrap">Pray With Me</h1><button class="sos" data-a="sosopen" aria-label="Emergency">SOS</button><button class="sw ${S.on ? 'on' : ''}" role="switch" aria-checked="${S.on}" data-a="radar"><span>${S.on ? 'Radar on' : 'Radar off'}</span><i></i></button></div>
+  <main>${view}</main>
+  <nav class="tabs ${S.drag != null ? 'drag' : ''}" id="tabs" aria-label="Main"><div class="lens" style="left:${lx}px"></div>${NAMES.map((n, i) => `<button class="tab ${shown === i ? 'on' : ''}" data-a="tab" data-v="${i}" aria-current="${S.tab === i ? 'page' : 'false'}">${svg(ICONS[i], 'aria-hidden="true"')}<span>${n}</span></button>`).join('')}</nav>
+  ${sheetVerse()}${S.sos === 'open' ? `<div class="scrim"><div class="sheet" role="dialog" aria-label="Emergency"><div class="serif" style="font-size:32px;color:#F0A397">Emergency</div><p>If you are in danger, call 911 first.</p><a class="dng" href="tel:911">Call 911</a><div style="height:12px"></div><button class="hold" id="hold" aria-label="Hold for two seconds to alert my contacts"><span class="f"></span><span>Hold to alert my contacts</span></button><p class="muted" style="font-size:14px;min-height:20px">${esc(S.holdHint || 'Texts your contacts your location, hides you from the radar and ends any open request.')}</p><button class="sec" data-a="sosclose" style="width:100%">Cancel</button></div></div>` : ''}${S.sos === 'sent' ? `<div class="scrim"><div class="sheet" role="dialog"><div class="serif gold" style="font-size:32px">Alert sent</div><p>${esc(S.sosMsg)} You are hidden from the radar and any open request is ended.</p><a class="dng" href="tel:911">Call 911</a><div style="height:12px"></div><button class="sec" data-a="sosclose" style="width:100%">I am safe</button></div></div>` : ''}`;
+  if (focus) { const el = document.getElementById(focus); if (el) { el.value = val; el.focus(); } }
+  const m = $('#msgs'); if (m) m.scrollTop = m.scrollHeight;
+}
+
+// ---------- actions ----------
+const val = (id) => { const e = document.getElementById(id); return e ? e.value.trim() : ''; };
+async function refreshAll() {
+  const [me, rd] = await Promise.all([api('GET', '/api/me'), S.on ? api('GET', '/api/radar') : Promise.resolve(null)]);
+  if (me.user) { S.user = me.user; S.contacts = me.contacts || []; S.mySpots = me.spots || []; }
+  if (rd && rd.members) { S.radar = rd; if (rd.active && rd.active.status === 'accepted' && !S.chat) { S.chat = { id: rd.active.id, other: rd.active.other, messages: [] }; S.chatOpen = true; } if (!rd.active && S.chat && !S.rate) { S.chat = null; S.chatOpen = false; } }
+}
+async function pollChat() {
+  if (!S.chat) return; const d = await api('GET', '/api/requests/' + S.chat.id);
+  if (d.status) { const grew = d.messages.length !== (S.chat.messages || []).length; S.chat = { ...S.chat, other: d.other, messages: d.messages, spot: d.spot }; if (d.status === 'closed' && !S.rate) { S.chat = null; S.chatOpen = false; } if (grew || !d.status) render(); else if (S.tab === 0 && S.chatOpen && !document.activeElement.id) render(); }
+}
+setInterval(async () => {
+  if (!S.token || !S.user) return;
+  if (S.on) { if (S.tab === 0 && !S.chatOpen && !S.rate && document.activeElement.tagName !== 'INPUT') { const p = await where(); if (p) { S.loc = p; await api('POST', '/api/presence', p); } await refreshAll(); render(); } else if (S.chatOpen) pollChat(); }
+}, 5000);
+setInterval(() => { if (S.chatOpen && S.chat) pollChat(); }, 2500);
+
+const A = {
+  auth: (v) => set({ auth: +v.n, err: '' }),
+  agree: () => set({ agreed: !S.agreed }),
+  gender: (v) => set({ gender: v.v }), school: (v) => set({ school: v.v }),
+  sendcode: async () => { const phone = val('phone'); S.phone = phone; const r = await api('POST', '/api/auth/start', { phone }); if (r.error) return set({ err: r.error }); set({ auth: 3, dev: r.devCode || '', err: '' }); },
+  verify: async () => { const r = await api('POST', '/api/auth/verify', { phone: S.phone, code: val('code') }); if (r.error) return set({ err: r.error }); L.setItem('pwm_token', r.token); S.token = r.token; S.user = r.user; S.gender = r.user.gender; S.school = r.user.school; if (r.isNew || !r.user.name) set({ auth: 4, err: '' }); else { S.entered = true; await refreshAll(); set({ auth: 6 }); } },
+  saveprofile: async () => { const name = val('fname'); if (!name || !S.gender) return set({ err: 'Add your name and pick brother or sister' }); const r = await api('POST', '/api/me', { name, gender: S.gender, school: S.school }); set({ user: r.user || S.user, auth: 5, err: '' }); },
+  copyvouch: () => { try { navigator.clipboard.writeText(location.origin + '/?vouch=' + S.user.id); } catch (e) {} },
+  enter: async () => { S.entered = true; await refreshAll(); set({ auth: 6 }); },
+  tab: (v) => set({ tab: +v.v, sel: null, qVerse: null }),
+  radar: async () => {
+    if (!S.on) { const p = await where(); if (!p) return set({ err: 'Allow location so we can find people near you.' }); S.loc = p; await api('POST', '/api/presence', p); S.on = true; S.err = ''; await refreshAll(); render(); }
+    else { await api('POST', '/api/presence', { on: false }); set({ on: false, sel: null, radar: { members: [], spots: [], incoming: [], active: null }, pinned: false }); }
+  },
+  sel: (v) => set({ sel: v.v || null }),
+  pin: async () => { if (!S.on) return set({ err: 'Turn the radar on first.' }); const p = S.pinned ? null : (await where()) || S.loc; await api('POST', '/api/presence', { pin: p }); set({ pinned: !S.pinned, err: '' }); },
+  request: async (v) => { const r = await api('POST', '/api/requests', { to: v.v }); if (r.error) return set({ err: r.error }); S.err = ''; S.sel = null; await refreshAll(); render(); },
+  accept: async (v) => { await api('POST', `/api/requests/${v.v}/accept`); await refreshAll(); render(); },
+  decline: async (v) => { await api('POST', `/api/requests/${v.v}/decline`); S.chat = null; S.chatOpen = false; await refreshAll(); render(); },
+  openchat: () => set({ chatOpen: true }),
+  quick: async (v) => { await api('POST', `/api/requests/${S.chat.id}/messages`, { text: v.v }); pollChat(); },
+  send: async () => { const t = val('msg'); if (!t) return; document.getElementById('msg').value = ''; await api('POST', `/api/requests/${S.chat.id}/messages`, { text: t }); pollChat(); },
+  shareloc: async () => { const r = await api('POST', `/api/requests/${S.chat.id}/messages`, { loc: true }); if (r.error) set({ err: r.error }); pollChat(); },
+  finish: () => set({ rate: 'ask', chatOpen: false }),
+  report: () => set({ rate: 'report', chatOpen: false }),
+  rate: (v) => set({ rate: v.v }), reason: (v) => set({ reason: v.v }), block: () => set({ block: !S.block }),
+  thumbs: async () => { await api('POST', `/api/requests/${S.chat.id}/feedback`, { thumbs: true }); set({ rate: 'thanks' }); },
+  sendreport: async () => { await api('POST', `/api/requests/${S.chat.id}/feedback`, { thumbs: false, reason: S.reason || '', block: S.block }); set({ rate: 'sent' }); },
+  endrate: async () => { set({ rate: '', chat: null, chatOpen: false, reason: '', block: false, sel: null }); await refreshAll(); render(); },
+  sosopen: () => set({ sos: 'open', holdHint: '' }), sosclose: () => set({ sos: '' }),
+  alarm: (v) => { const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' }, a = S.alarms.slice(); a[+v.v] = nx[a[+v.v]]; set({ alarms: a }); },
+  logasr: () => { const d = S.done.slice(); d[2] = 1; set({ done: d }); },
+  tr: () => set({ qTr: !S.qTr }), qlang: (v) => set({ qLang: v.v }),
+  surah: (v) => loadSurah(+v.v),
+  verse: (v) => set({ qVerse: +v.v, pMode: 'tafsir', pLang: S.qLang === 'es' ? 'es' : 'en', pSrc: 0 }), closeverse: () => set({ qVerse: null }),
+  pmode: (v) => set({ pMode: v.v }), plang: (v) => set({ pLang: v.v, pSrc: 0 }), psrc: (v) => set({ pSrc: +v.v }),
+  play: () => { if (S.playing) { if (audio) audio.pause(); return set({ playing: false }); } playVerse(S.playV); },
+  next: () => playVerse(Math.min((S.verses || []).length || 7, S.playV + 1), S.playing), prev: () => playVerse(Math.max(1, S.playV - 1), S.playing),
+  seg: (v) => set({ seg: v.v }), rlang: (v) => loadRadios(v.v),
+  radioplay: (v) => { const i = +v.v; if (audio) audio.pause(); if (S.radioNow === i) return set({ radioNow: null }); audio = new Audio(S.radios[i].url); audio.play().catch(() => set({ err: 'This station would not play.', radioNow: null })); set({ radioNow: i }); },
+  ask: (v) => set({ asked: { q: v.v === '1' ? 'What does "actions are by intentions" mean?' : 'Can I shorten my prayer when I drive all day?', ok: v.v === '1' } }),
+  asksend: () => { const q = val('ask'); if (q) set({ asked: { q, ok: false } }); }, askreset: () => set({ asked: null }),
+  aud: async (v) => { const r = await api('POST', '/api/me', { audience: v.v }); set({ user: r.user || S.user }); },
+  addcontact: async () => { const r = await api('POST', '/api/contacts', { name: val('cn'), phone: val('cp') }); if (r.error) return set({ err: r.error }); set({ contacts: r.contacts, err: '' }); },
+  delcontact: async (v) => { const r = await api('DELETE', '/api/contacts/' + v.v); set({ contacts: r.contacts || [] }); },
+  addspot: () => set({ adding: true }), cancelspot: () => set({ adding: false }),
+  savespot: async () => { const p = await where(); if (!p) return set({ err: 'Allow location to add this spot.' }); const r = await api('POST', '/api/spots', { name: val('sn'), note: val('sd'), ...p }); if (r.error) return set({ err: r.error }); S.adding = false; S.err = ''; await refreshAll(); render(); },
+  signout: () => { L.removeItem('pwm_token'); S = { ...S, token: null, user: null, auth: 0, on: false, entered: false, chat: null }; render(); }
+};
+function playVerse(n, keep = true) {
+  const sur = String(S.surah).padStart(3, '0'), vv = String(n).padStart(3, '0');
+  if (audio) audio.pause();
+  audio = new Audio(`https://verses.quran.com/Alafasy/mp3/${sur}${vv}.mp3`);
+  audio.onended = () => { if (S.playing && S.verses && n < S.verses.length) playVerse(n + 1); else set({ playing: false }); };
+  audio.play().then(() => set({ playing: true, playV: n })).catch(() => set({ playing: false, playV: n, qNote: 'Recitation audio could not play right now.' }));
+}
+
+document.addEventListener('click', (e) => { const t = e.target.closest('[data-a]'); if (!t) return; const f = A[t.dataset.a]; if (f) { if (t.dataset.a === 'tab' && S._moved) { S._moved = false; return; } f(t.dataset); } });
+// emergency: hold for two seconds
+let holdT = null;
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('#hold'); if (!h || holdT) return; h.classList.add('go');
+  holdT = setTimeout(async () => { holdT = null; const p = (await where()) || S.loc || {}; const r = await api('POST', '/api/sos', p); S.on = false; S.radar = { members: [], spots: [], incoming: [], active: null }; S.chat = null; S.chatOpen = false; set({ sos: 'sent', sosMsg: r.contacts ? `${r.notified} of ${r.contacts} contacts were texted your location.` : 'You have no trusted contacts yet, add some in Me.' }); }, 2000);
+});
+const endHold = () => { if (holdT) { clearTimeout(holdT); holdT = null; const h = $('#hold'); if (h) h.classList.remove('go'); set({ holdHint: 'Keep holding for two seconds. This stops you sending it by accident.' }); } };
+document.addEventListener('pointerup', endHold); document.addEventListener('pointercancel', endHold);
+// slide the glass bubble across the tabs
+let dg = null;
+document.addEventListener('pointerdown', (e) => { const n = e.target.closest('#tabs'); if (n) dg = { r: n.getBoundingClientRect(), x0: e.clientX, moved: false }; });
+document.addEventListener('pointermove', (e) => { if (!dg) return; if (!dg.moved && Math.abs(e.clientX - dg.x0) < 6) return; dg.moved = true; const w = (dg.r.width - 15) / 5, base = 7.5 + (w - 72) / 2; set({ drag: Math.max(base, Math.min(base + 4 * w, e.clientX - dg.r.left - 36)) }); });
+document.addEventListener('pointerup', () => { if (dg && dg.moved) { const w = (dg.r.width - 15) / 5, base = 7.5 + (w - 72) / 2, i = Math.max(0, Math.min(4, Math.round(((S.drag == null ? base : S.drag) - base) / w))); S._moved = true; set({ drag: null, tab: i, sel: null }); } dg = null; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'msg') A.send(); });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+const vq = new URLSearchParams(location.search).get('vouch');
+(async () => {
+  if (S.token) { await refreshAll(); if (S.user) { S.entered = true; S.auth = 6; } }
+  if (vq && S.user) { const r = await api('POST', '/api/vouch', { for: vq }); S.err = r.error ? '' : ''; history.replaceState(null, '', '/'); }
+  render();
+})();
