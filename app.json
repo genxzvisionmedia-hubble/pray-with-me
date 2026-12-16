@@ -1,0 +1,1 @@
+{ "expo": { "name": "Pray With Me", "slug": "pray-with-me", "version": "0.1.0", "orientation": "portrait", "userInterfaceStyle": "dark", "ios": { "bundleIdentifier": "com.praywithme.app" }, "android": { "package": "com.praywithme.app" } } }
