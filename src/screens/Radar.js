@@ -4,6 +4,7 @@ import Svg, { Circle, Line } from 'react-native-svg';
 import { C, F } from '../theme';
 import { Btn } from '../ui';
 import { members, spots } from '../data';
+import Chat, { Rate } from './Chat';
 
 const SIZE = 320;
 const pos = (deg, r) => { const a = (deg * Math.PI) / 180; return { left: SIZE / 2 + r * (SIZE / 2) * Math.sin(a) - 22, top: SIZE / 2 - r * (SIZE / 2) * Math.cos(a) - 22 }; };
@@ -14,6 +15,9 @@ export default function Radar() {
   const [sent, setSent] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [sos, setSos] = useState(false);
+  const [stage, setStage] = useState('');
+  const [report, setReport] = useState(false);
+  const reset = () => { setStage(''); setSel(null); setSent(false); setReport(false); };
   const spin = useRef(new Animated.Value(0)).current;
   const hold = useRef(null);
   useEffect(() => { Animated.loop(Animated.timing(spin, { toValue: 1, duration: 5500, easing: Easing.linear, useNativeDriver: true })).start(); }, []);
@@ -25,6 +29,10 @@ export default function Radar() {
       <View style={[s.dot, kind === 'm' && { borderRadius: 5 }, kind !== 'm' && { transform: [{ rotate: '45deg' }], borderRadius: 2, backgroundColor: 'transparent', borderWidth: 1.5, borderColor: C.gold }, sel === x.id && { backgroundColor: C.ivory }]} />
     </Pressable>
   );
+  const chatMem = members.find((m) => stage === 'chat-' + m.id);
+  if (chatMem) return <Chat member={chatMem} onFinish={() => setStage('rate-' + chatMem.id)} onReport={() => { setReport(true); setStage('rate-' + chatMem.id); }} />;
+  const rateMem = members.find((m) => stage === 'rate-' + m.id);
+  if (rateMem) return <Rate member={rateMem} startReport={report} onDone={reset} />;
   return (
     <View style={{ flex: 1, padding: 20 }}>
       <View style={s.head}>
@@ -48,8 +56,8 @@ export default function Radar() {
       <View style={{ minHeight: 140 }}>
         {!on && <Text style={s.p}>Radar is off. Nobody sees you.</Text>}
         {on && !sel && (<><Text style={s.big}>Three nearby. Pray Asr together?</Text><View style={{ marginTop: 10, alignSelf: 'flex-start' }}><Btn kind="sec" onPress={() => setPinned(!pinned)}>{pinned ? 'Remove my pin' : 'Pin where I pray'}</Btn></View></>)}
-        {on && mem && !sent && (<><Text style={s.big}>{mem.name}</Text><Text style={s.p}>{mem.school}. {mem.langs}. Vouched by {mem.v}.</Text><View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}><Btn onPress={() => setSent(true)} style={{ flex: 1 }}>Request to pray</Btn><Btn kind="sec" onPress={() => setSel(null)}>Not now</Btn></View></>)}
-        {on && mem && sent && (<><Text style={s.big}>Request sent to {mem.name}</Text><Text style={s.p}>A private chat opens if they accept. (Chat screen: TODO, see README.)</Text></>)}
+        {on && mem && !sent && (<><Text style={s.big}>{mem.name}</Text><Text style={s.p}>{mem.school}. {mem.langs}. Vouched by {mem.v}.</Text><View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}><Btn onPress={() => { const id = sel; setSent(true); setTimeout(() => setStage((st) => st || 'chat-' + id), 2600); }} style={{ flex: 1 }}>Request to pray</Btn><Btn kind="sec" onPress={() => setSel(null)}>Not now</Btn></View></>)}
+        {on && mem && sent && (<><Text style={s.big}>Request sent to {mem.name}</Text><Text style={s.p}>A private chat opens if they accept.</Text></>)}
         {on && spot && (<><Text style={s.big}>{spot.name}</Text><Text style={s.p}>{spot.note}</Text></>)}
       </View>
       {sos && (

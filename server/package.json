@@ -1,0 +1,1 @@
+{ "name": "pray-with-me-server", "type": "module", "private": true, "scripts": { "start": "node index.js" }, "dependencies": { "express": "^4.19.2", "pg": "^8.11.5" } }
