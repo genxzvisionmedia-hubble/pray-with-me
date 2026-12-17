@@ -49,14 +49,28 @@ function authView() {
   return wrap(`<h2 class="h">Almost there</h2><p class="muted">To keep everyone safe, two members vouch for you before you appear on the radar (your community can turn this on). Share this link with two people you know.</p><div class="row"><input class="fld" readonly value="${esc(location.origin + '/?vouch=' + (S.user && S.user.id))}" aria-label="Vouch link"><button class="chip" data-a="copyvouch">Copy</button></div><button class="pri" data-a="enter" style="margin-top:10px">Open the app</button>`);
 }
 
+// ---------- real mosques (OpenStreetMap) ----------
+async function loadMosques() {
+  const p = S.loc || (await where()); if (!p) return;
+  S.mLoading = true;
+  try {
+    const q = `[out:json][timeout:20];(node(around:5000,${p.lat},${p.lng})["amenity"="place_of_worship"]["religion"="muslim"];way(around:5000,${p.lat},${p.lng})["amenity"="place_of_worship"]["religion"="muslim"];);out center 40;`;
+    const j = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q) }).then((r) => r.json());
+    const list = j.elements.map((e) => { const la = e.lat || (e.center && e.center.lat), lo = e.lon || (e.center && e.center.lon); const dx = (lo - p.lng) * 111320 * Math.cos(p.lat * Math.PI / 180), dy = (la - p.lat) * 110540; return { id: 'o' + e.id, name: (e.tags && (e.tags.name || e.tags['name:en'])) || 'Mosque', note: 'Mosque (OpenStreetMap)', dx, dy, m: Math.hypot(dx, dy), lat: la, lng: lo }; }).sort((a, b) => a.m - b.m);
+    S.mLoading = false; set({ osm: list, mNote: list.length ? '' : 'No mosques found within 3 miles on OpenStreetMap.' });
+  } catch (e) { S.mLoading = false; set({ osm: [], mNote: 'Could not load mosques. Check your connection.' }); }
+}
 // ---------- radar ----------
+function r0() { return S.radar; }
 function radarView() {
+  if (!S.osm && !S.mLoading) loadMosques();
+  const allSpots = r0().spots.concat((S.osm || []).filter((m) => m.m < 805));
   const R = 170, SC = R / 805, r = S.radar, sel = S.sel;
   const pos = (m) => { let x = m.dx * SC, y = -m.dy * SC; const d = Math.hypot(x, y); if (d > R - 22) { x *= (R - 22) / d; y *= (R - 22) / d; } return `left:${((R + x) / 340) * 100}%;top:${((R + y) / 340) * 100}%`; };
   const blips = !S.on ? '' : r.members.map((m) => `<button class="blip ${sel === 'm' + m.id ? 'on' : ''}" style="${pos(m)}" data-a="sel" data-v="m${m.id}" aria-label="Member nearby, ${m.mi} miles"><i class="r"></i><i class="d"></i></button>`
     + (m.pin ? `<button class="blip ${sel === 'm' + m.id ? 'on' : ''}" style="${pos(m.pin)}" data-a="sel" data-v="m${m.id}" aria-label="Pinned prayer spot"><svg viewBox="0 0 24 24" fill="#0E1F17" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 21s6-5.5 6-11a6 6 0 0 0-12 0c0 5.5 6 11 6 11z"/><circle cx="12" cy="10" r="2" fill="currentColor"/></svg></button>` : '')).join('')
-    + r.spots.map((s) => `<button class="blip ${sel === 's' + s.id ? 'on' : ''}" style="${pos(s)}" data-a="sel" data-v="s${s.id}" aria-label="Prayer spot: ${esc(s.name)}"><svg viewBox="0 0 24 24" fill="#0E1F17" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" transform="rotate(45 12 12)"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg></button>`).join('');
-  const mem = r.members.find((m) => 'm' + m.id === sel), sp = r.spots.find((s) => 's' + s.id === sel);
+    + allSpots.map((s) => `<button class="blip ${sel === 's' + s.id ? 'on' : ''}" style="${pos(s)}" data-a="sel" data-v="s${s.id}" aria-label="Prayer spot: ${esc(s.name)}"><svg viewBox="0 0 24 24" fill="#0E1F17" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="6.5" y="6.5" width="11" height="11" transform="rotate(45 12 12)"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg></button>`).join('');
+  const mem = r.members.find((m) => 'm' + m.id === sel), sp = allSpots.find((s) => 's' + s.id === sel);
   let panel;
   if (!S.on) panel = `<div class="serif" style="font-size:26px">Radar is off</div><p class="muted">Turn it on to see members within half a mile. Nobody sees you while it is off.</p>`;
   else if (r.incoming.length) { const q = r.incoming[0]; panel = `<div class="serif" style="font-size:26px">${esc(q.from.name)} wants to pray</div><p class="muted">${esc(q.from.school)}. Vouched by ${q.from.vouches}.</p><div class="row"><button class="pri" style="flex:1" data-a="accept" data-v="${q.id}">Accept</button><button class="sec" data-a="decline" data-v="${q.id}">Not now</button></div>`; }
@@ -124,7 +138,8 @@ function prayerView() {
   const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' };
   return `<div class="scroll" style="flex:1;padding-top:10px"><div class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div><div class="serif gold" style="font-size:34px;margin:6px 0 2px">${S.done.filter(Boolean).length} of 5 prayed today</div><div class="muted" style="font-size:14px;margin-bottom:8px">Only you see this. ${S.tLoading ? 'Finding your prayer times…' : S.tNote ? esc(S.tNote) : 'Times for your location.'}</div>
   ${PRAYERS.map((p0, i) => { const p = [p0[0], p0[1], S.times ? S.times[i].s : '—']; return `<div class="row line" style="min-height:72px;gap:12px"><span class="pd ${S.done[i] ? 'done' : i === np ? 'now' : ''}"></span><div style="flex:1"><span class="serif" style="font-size:24px;color:${i === np && !S.done[i] ? '#EAC879' : '#EFE8D5'}">${p[0]}</span> <span class="serif muted" dir="rtl" style="font-size:18px">${p[1]}</span><div class="muted" style="font-size:14px">${p[2]}</div></div><button class="chip ${S.alarms[i] === 'Off' ? '' : 'on'}" data-a="alarm" data-v="${i}">${S.alarms[i]}</button>${i === np && !S.done[i] ? `<button class="pri" style="height:44px" data-a="logp" data-v="${i}">Log prayer</button>` : ''}</div>`; }).join('')}
-  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(${S.qibla || 0} 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">${S.qibla == null ? 'Qibla' : `Qibla, ${Math.round(S.qibla)}° ${DIRS[Math.round(S.qibla / 45) % 8]}`}</div><div class="muted" style="font-size:14px">${S.qibla == null ? 'Needs your location.' : 'Direction from true north, toward the Kaaba.'}</div></div></div></div>`;
+  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(${S.qibla || 0} 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">${S.qibla == null ? 'Qibla' : `Qibla, ${Math.round(S.qibla)}° ${DIRS[Math.round(S.qibla / 45) % 8]}`}</div><div class="muted" style="font-size:14px">${S.qibla == null ? 'Needs your location.' : 'Direction from true north, toward the Kaaba.'}</div></div></div>
+  <div class="lbl" style="margin-top:14px">Mosques near you</div>${(S.osm || []).slice(0, 8).map((m) => `<a class="row line" style="min-height:56px;color:inherit;text-decoration:none" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lng}#map=17/${m.lat}/${m.lng}"><div style="flex:1">${esc(m.name)}</div><div class="muted" style="font-size:14px">${(m.m / 1609).toFixed(1)} mi</div></a>`).join('') || `<p class="muted" style="font-size:14px">${S.mLoading ? 'Looking for mosques…' : esc(S.mNote || 'Turn on location to see mosques.')}</p>`}<p class="muted" style="font-size:12px">Mosque data from OpenStreetMap contributors.</p></div>`;
 }
 
 // ---------- quran ----------
@@ -191,6 +206,15 @@ async function loadRadios(l) {
   try { const j = await fetch(`https://mp3quran.net/api/v3/radios?language=${l}`).then((r) => r.json()); S.rLoading = false; set({ radios: (j.radios || []).slice(0, 12) }); } catch (e) { S.rLoading = false; set({ radios: [] }); }
 }
 let audio = null;
+async function askQ(q) {
+  set({ asked: { q, busy: true } });
+  try {
+    const j = await fetch(`https://api.quran.com/api/v4/search?q=${encodeURIComponent(q)}&size=4&language=en&translations=20`).then((r) => r.json());
+    const strip = (h) => String(h || '').replace(/<[^>]+>/g, '');
+    const hits = ((j.search && j.search.results) || []).map((x) => ({ key: x.verse_key, ar: strip(x.text), en: strip(x.translations && x.translations[0] && x.translations[0].text) })).filter((x) => x.en);
+    set({ asked: { q, hits } });
+  } catch (e) { set({ asked: { q, err: true } }); }
+}
 function learnView() {
   const seg = `<div class="row" style="padding:0 4px 10px"><button class="chip ${S.seg === 'ask' ? 'on' : ''}" data-a="seg" data-v="ask" style="flex:1">Ask</button><button class="chip ${S.seg === 'radio' ? 'on' : ''}" data-a="seg" data-v="radio" style="flex:1">Radio</button></div>`;
   if (S.seg === 'radio') {
@@ -198,9 +222,9 @@ function learnView() {
     return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding-top:8px">${seg}<div class="row wrap" style="padding:0 4px 8px">${RADIO.map((r) => `<button class="chip ${S.radioLang === r[0] ? 'on' : ''}" data-a="rlang" data-v="${r[0]}" style="height:36px">${r[1]}</button>`).join('')}</div><div class="scroll" style="flex:1;padding:0 4px">${S.radios == null ? '<p class="muted">Loading stations…</p>' : S.radios.length === 0 ? '<p class="muted">Could not load stations. Check your connection.</p>' : S.radios.map((r, i) => `<div class="row line" style="min-height:56px"><div style="flex:1">${esc(r.name)}</div><button class="chip ${S.radioNow === i ? 'on' : ''}" data-a="radioplay" data-v="${i}">${S.radioNow === i ? 'Stop' : 'Play'}</button></div>`).join('')}<p class="muted" style="font-size:13px">Streams come from mp3quran.net. Permission to use them is confirmed before launch.</p></div></div>`;
   }
   const a = S.asked;
-  const body = !a ? `<div class="serif" style="font-size:30px">Ask about your deen.</div><p class="muted">Every answer shows its source. If there is no source, I say so. Answers follow the school you chose.</p><div class="col" style="align-items:flex-start"><button class="chip" data-a="ask" data-v="1" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">What does "actions are by intentions" mean?</button><button class="chip" data-a="ask" data-v="0" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">Can I shorten my prayer when I drive all day?</button></div>`
-    : `<div class="msg me">${esc(a.q)}</div>${a.ok ? `<div style="padding:16px;border:1px solid #234535;border-radius:18px;background:#12261D"><p>This is the first hadith in Sahih al-Bukhari, narrated by Umar ibn al-Khattab. It teaches that deeds are judged by the intention behind them.</p><div class="lbl">Sources</div><div class="row wrap" style="margin-top:8px"><span class="gold" style="padding:8px 12px;border:1px solid #8A6F2E;border-radius:16px;font-size:14px">Sahih al-Bukhari 1</span><span class="gold" style="padding:8px 12px;border:1px solid #8A6F2E;border-radius:16px;font-size:14px">Sahih Muslim 1907</span></div></div>` : `<div style="padding:16px;border:1px solid #234535;border-radius:18px;background:#12261D"><p>I do not have a source I can show you for this, so I will not guess.</p><p class="muted">Rulings like this depend on your situation and school. Please ask your imam or a scholar at a nearby mosque.</p></div>`}<button data-a="askreset" style="align-self:flex-start;border:0;background:none;color:#EAC879;height:44px;font-size:15px">Ask something else</button>`;
-  return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding-top:8px">${seg}<div class="scroll col" style="flex:1;padding:0 4px">${body}</div><div class="row" style="padding:6px 4px"><input id="ask" class="fld" placeholder="Type your question" aria-label="Your question"><button class="pri" data-a="asksend" style="padding:0 18px">Ask</button></div><p class="muted" style="font-size:12px;margin:0 4px 4px">Preview: the advisor answers only two sample questions until its source library is connected.</p></div>`;
+  const body = !a ? `<div class="serif" style="font-size:30px">Ask about your deen.</div><p class="muted">Every answer shows its source. If there is no source, I say so. Answers follow the school you chose.</p><div class="col" style="align-items:flex-start"><button class="chip" data-a="ask" data-v="patience" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">What does the Quran say about patience?</button><button class="chip" data-a="ask" data-v="shortening prayer when traveling" style="height:auto;min-height:44px;padding:10px 16px;white-space:normal;text-align:left;border-radius:22px">What does the Quran say about shortening prayer when traveling?</button></div>`
+    : `<div class="msg me">${esc(a.q)}</div><div style="padding:16px;border:1px solid #234535;border-radius:18px;background:#12261D">${a.busy ? '<p class="muted">Searching the Quran…</p>' : a.err ? '<p>Could not search. Check your connection.</p>' : a.hits && a.hits.length ? `<p>Here are verses of the Quran that match your question. I am showing the text only and not interpreting it.</p>${a.hits.map((h) => `<div style="padding:10px 0;border-top:1px solid #234535"><div class="gold">Quran ${h.key}</div><div class="ar" lang="ar" style="font-size:22px;line-height:1.8">${h.ar}</div><div style="line-height:1.5">${esc(h.en)}</div></div>`).join('')}<p class="muted" style="font-size:13px">Source: Quran.com. For a ruling, ask your imam or a scholar.</p>` : '<p>I do not have a source I can show you for this, so I will not guess.</p><p class="muted">Please ask your imam or a scholar.</p>'}</div><button class="chip" data-a="askreset" style="margin-top:12px">Ask another</button>`;
+  return `<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding-top:8px">${seg}<div class="scroll col" style="flex:1;padding:0 4px">${body}</div><div class="row" style="padding:6px 4px"><input id="ask" class="fld" placeholder="Type your question" aria-label="Your question"><button class="pri" data-a="asksend" style="padding:0 18px">Ask</button></div><p class="muted" style="font-size:12px;margin:0 4px 4px">Searches the Quran only for now. Hadith search comes later. It never guesses.</p></div>`;
 }
 
 // ---------- me ----------
@@ -294,8 +318,8 @@ const A = {
   next: () => playVerse(Math.min((S.verses || []).length || 7, S.playV + 1), S.playing), prev: () => playVerse(Math.max(1, S.playV - 1), S.playing),
   seg: (v) => set({ seg: v.v }), rlang: (v) => loadRadios(v.v),
   radioplay: (v) => { const i = +v.v; if (audio) audio.pause(); if (S.radioNow === i) return set({ radioNow: null }); audio = new Audio(S.radios[i].url); audio.play().catch(() => set({ err: 'This station would not play.', radioNow: null })); set({ radioNow: i }); },
-  ask: (v) => set({ asked: { q: v.v === '1' ? 'What does "actions are by intentions" mean?' : 'Can I shorten my prayer when I drive all day?', ok: v.v === '1' } }),
-  asksend: () => { const q = val('ask'); if (q) set({ asked: { q, ok: false } }); }, askreset: () => set({ asked: null }),
+  ask: (v) => askQ(v.v),
+  asksend: () => { const q = val('ask'); if (q) askQ(q); }, askreset: () => set({ asked: null }),
   aud: async (v) => { const r = await api('POST', '/api/me', { audience: v.v }); set({ user: r.user || S.user }); },
   addcontact: async () => { const r = await api('POST', '/api/contacts', { name: val('cn'), phone: val('cp') }); if (r.error) return set({ err: r.error }); set({ contacts: r.contacts, err: '' }); },
   delcontact: async (v) => { const r = await api('DELETE', '/api/contacts/' + v.v); set({ contacts: r.contacts || [] }); },
