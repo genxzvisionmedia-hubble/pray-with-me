@@ -31,4 +31,12 @@ await call('POST', '/api/contacts', { name: 'Amina', phone: '+13105550100' }, a)
 const s = await call('POST', '/api/sos', { lat: 34.05, lng: -118.24 }, a); ok(s.contacts === 1, 'emergency alert processed');
 r = await call('GET', '/api/radar', null, a); ok(r.on === false, 'emergency hides you from the radar');
 const un = await call('GET', '/api/me'); ok(!!un.error, 'API needs sign-in');
+const c1 = await signup('+13105550011', 'Zayd', 'brother'), c2 = await signup('+13105550012', 'Omar', 'brother');
+const id2 = (await call('GET', '/api/me', null, c2)).user.id, id1 = (await call('GET', '/api/me', null, c1)).user.id;
+await call('POST', '/api/friends', { to: id2 }, c1);
+let fr = await call('GET', '/api/friends', null, c2); ok(fr.incoming.length === 1 && fr.friends.length === 0, 'friend request reaches the other person');
+await call('POST', `/api/friends/${id1}/accept`, {}, c2);
+fr = await call('GET', '/api/friends', null, c1); ok(fr.friends.length === 1 && fr.friends[0].name === 'Omar', 'both people become friends');
+await call('DELETE', `/api/friends/${id2}`, null, c1);
+fr = await call('GET', '/api/friends', null, c2); ok(fr.friends.length === 0, 'removing a friend works both ways');
 p.kill();

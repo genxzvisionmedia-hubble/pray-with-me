@@ -16,7 +16,7 @@ const REQUIRE_VOUCH = process.env.REQUIRE_VOUCH === '1';
 const TWILIO = process.env.TWILIO_SID && process.env.TWILIO_TOKEN && process.env.TWILIO_FROM;
 
 fs.mkdirSync(DATA, { recursive: true });
-let db = { users: {}, sessions: {}, codes: {}, presence: {}, requests: {}, messages: {}, feedback: [], blocks: [], spots: {}, contacts: {}, sos: [], vouches: [] };
+let db = { users: {}, sessions: {}, codes: {}, presence: {}, requests: {}, messages: {}, feedback: [], blocks: [], spots: {}, contacts: {}, sos: [], vouches: [], friends: {}, frReq: [] };
 try { db = Object.assign(db, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) {}
 let timer = null;
 const save = () => { clearTimeout(timer); timer = setTimeout(() => fs.writeFile(FILE, JSON.stringify(db), () => {}), 300); };
@@ -179,6 +179,26 @@ route('POST', '/api/contacts', (c) => {
   list.push({ id: id(), name, phone }); db.contacts[c.user.id] = list; save(); return [200, { contacts: list }];
 });
 route('DELETE', '/api/contacts/:id', (c) => { db.contacts[c.user.id] = (db.contacts[c.user.id] || []).filter((k) => k.id !== c.params.id); save(); return [200, { contacts: db.contacts[c.user.id] }]; });
+
+// ---- friends ----
+const friendsOf = (uid) => (db.friends[uid] || []).map((x) => db.users[x]).filter((u) => u && !blocked(uid, u.id)).map((u) => ({ id: u.id, name: u.name, gender: u.gender }));
+const addFriend = (a, b) => { for (const [x, y] of [[a, b], [b, a]]) { const l = db.friends[x] || []; if (!l.includes(y)) l.push(y); db.friends[x] = l; } db.frReq = db.frReq.filter((r) => !((r.from === a && r.to === b) || (r.from === b && r.to === a))); };
+route('GET', '/api/friends', (c) => [200, {
+  friends: friendsOf(c.user.id),
+  incoming: db.frReq.filter((r) => r.to === c.user.id && db.users[r.from] && !blocked(c.user.id, r.from)).map((r) => ({ id: r.from, name: db.users[r.from].name })),
+  outgoing: db.frReq.filter((r) => r.from === c.user.id).map((r) => r.to),
+}]);
+route('POST', '/api/friends', (c) => {
+  const to = String(c.body.to || ''), me = c.user.id;
+  if (!db.users[to] || to === me || blocked(me, to)) return [400, { error: 'Cannot add this person' }];
+  if ((db.friends[me] || []).includes(to)) return [200, { status: 'friends' }];
+  if (db.frReq.some((r) => r.from === to && r.to === me)) { addFriend(me, to); save(); return [200, { status: 'friends' }]; }
+  if (!db.frReq.some((r) => r.from === me && r.to === to)) db.frReq.push({ from: me, to, at: Date.now() });
+  save(); return [200, { status: 'sent' }];
+});
+route('POST', '/api/friends/:id/accept', (c) => { if (!db.frReq.some((r) => r.from === c.params.id && r.to === c.user.id)) return [400, {}]; addFriend(c.user.id, c.params.id); save(); return [200, {}]; });
+route('POST', '/api/friends/:id/decline', (c) => { db.frReq = db.frReq.filter((r) => !(r.from === c.params.id && r.to === c.user.id)); save(); return [200, {}]; });
+route('DELETE', '/api/friends/:id', (c) => { const me = c.user.id, o = c.params.id; db.friends[me] = (db.friends[me] || []).filter((x) => x !== o); db.friends[o] = (db.friends[o] || []).filter((x) => x !== me); save(); return [200, {}]; });
 route('POST', '/api/spots', (c) => {
   const b = c.body; if (!b.name || typeof b.lat !== 'number') return [400, { error: 'Name and location needed' }];
   const s = { id: id(), name: String(b.name).slice(0, 60), note: String(b.note || '').slice(0, 140), kind: 'spot', lat: b.lat, lng: b.lng, by: c.user.id, approved: process.env.AUTO_APPROVE_SPOTS === '1', at: Date.now() };
