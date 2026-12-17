@@ -2,7 +2,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const L = (() => { try { return window.localStorage; } catch (e) { return { getItem() {}, setItem() {}, removeItem() {} }; } })();
-let S = { token: L.getItem('pwm_token'), user: null, auth: 0, phone: '', dev: '', err: '', tab: 0, on: false, loc: null, radar: { members: [], spots: [], incoming: [], active: null }, sel: null, pinned: false, sos: '', chat: null, rate: '', contacts: [], mySpots: [], alarms: ['Adhan', 'Alert', 'Alert', 'Adhan', 'Alert'], done: [1, 1, 0, 0, 0], qTr: true, qLang: 'en', surah: 1, verses: null, qNote: '', qVerse: null, pMode: 'tafsir', playing: false, playV: 1, seg: 'ask', asked: null, radios: null, radioLang: 'eng', radioNow: null, adding: false, drag: null, vouchLink: '', surahs: null };
+let S = { token: L.getItem('pwm_token'), user: null, auth: 0, phone: '', dev: '', err: '', tab: 0, on: false, loc: null, radar: { members: [], spots: [], incoming: [], active: null }, sel: null, pinned: false, sos: '', chat: null, rate: '', contacts: [], mySpots: [], alarms: ['Adhan', 'Alert', 'Alert', 'Adhan', 'Alert'], done: [0, 0, 0, 0, 0], qTr: true, qLang: 'en', surah: 1, verses: null, qNote: '', qVerse: null, pMode: 'tafsir', playing: false, playV: 1, seg: 'ask', asked: null, radios: null, radioLang: 'eng', radioNow: null, adding: false, drag: null, vouchLink: '', surahs: null };
 const set = (o) => { Object.assign(S, o); render(); };
 
 async function api(method, url, body) {
@@ -93,12 +93,38 @@ function rateView() {
   return `<div class="col" style="padding:20px 4px"><div class="serif gold" style="font-size:34px">${s === 'sent' ? 'Report sent' : 'Jazak Allahu khayran'}</div><p class="muted">${s === 'sent' ? 'We will review it. Only our team sees it.' : 'Your thumbs up is private.'}</p><button class="pri" data-a="endrate">Back to radar</button></div>`;
 }
 
+
+// ---------- live prayer times and qibla ----------
+function qiblaDeg(lat, lng) {
+  const r = Math.PI / 180, kl = 39.8262 * r, ka = 21.4225 * r, la = lat * r, d = kl - lng * r;
+  return (Math.atan2(Math.sin(d), Math.cos(la) * Math.tan(ka) - Math.sin(la) * Math.cos(d)) / r + 360) % 360;
+}
+const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+async function loadTimes() {
+  S.tLoading = true;
+  const p = await where();
+  if (!p) { S.tLoading = false; return set({ tNote: 'Turn on location so we can work out your prayer times.' }); }
+  try {
+    const d = new Date(), url = `https://api.aladhan.com/v1/timings/${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}?latitude=${p.lat}&longitude=${p.lng}&method=2`;
+    const j = await fetch(url).then((r) => r.json()), t = j.data.timings;
+    const fmt = (x) => { const [h, m] = x.split(' ')[0].split(':').map(Number); return { m: h * 60 + m, s: `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }; };
+    S.tLoading = false;
+    set({ times: ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((k) => fmt(t[k])), qibla: qiblaDeg(p.lat, p.lng), tNote: '' });
+  } catch (e) { S.tLoading = false; set({ qibla: qiblaDeg(p.lat, p.lng), tNote: 'Could not load prayer times. Check your connection.' }); }
+}
+function nextPrayer() {
+  if (!S.times) return -1; const n = new Date(), m = n.getHours() * 60 + n.getMinutes();
+  const i = S.times.findIndex((x) => x.m > m); return i < 0 ? 0 : i;
+}
+
 // ---------- prayer ----------
 function prayerView() {
+  if (!S.times && !S.tNote && !S.tLoading) loadTimes();
+  const np = nextPrayer();
   const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' };
-  return `<div class="scroll" style="flex:1;padding-top:10px"><div class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div><div class="serif gold" style="font-size:34px;margin:6px 0 2px">${S.done[2] ? 7 : 6} days in a row</div><div class="muted" style="font-size:14px;margin-bottom:8px">Only you see this. Sample times for now.</div>
-  ${PRAYERS.map((p, i) => `<div class="row line" style="min-height:72px;gap:12px"><span class="pd ${S.done[i] ? 'done' : i === 2 ? 'now' : ''}"></span><div style="flex:1"><span class="serif" style="font-size:24px;color:${i === 2 && !S.done[2] ? '#EAC879' : '#EFE8D5'}">${p[0]}</span> <span class="serif muted" dir="rtl" style="font-size:18px">${p[1]}</span><div class="muted" style="font-size:14px">${p[2]}</div></div><button class="chip ${S.alarms[i] === 'Off' ? '' : 'on'}" data-a="alarm" data-v="${i}">${S.alarms[i]}</button>${i === 2 && !S.done[2] ? '<button class="pri" style="height:44px" data-a="logasr">Log prayer</button>' : ''}</div>`).join('')}
-  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(19 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">Qibla, 19° north-east</div><div class="muted" style="font-size:14px">Sample. Live compass comes next.</div></div></div></div>`;
+  return `<div class="scroll" style="flex:1;padding-top:10px"><div class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div><div class="serif gold" style="font-size:34px;margin:6px 0 2px">${S.done.filter(Boolean).length} of 5 prayed today</div><div class="muted" style="font-size:14px;margin-bottom:8px">Only you see this. ${S.tLoading ? 'Finding your prayer times…' : S.tNote ? esc(S.tNote) : 'Times for your location.'}</div>
+  ${PRAYERS.map((p0, i) => { const p = [p0[0], p0[1], S.times ? S.times[i].s : '—']; return `<div class="row line" style="min-height:72px;gap:12px"><span class="pd ${S.done[i] ? 'done' : i === np ? 'now' : ''}"></span><div style="flex:1"><span class="serif" style="font-size:24px;color:${i === np && !S.done[i] ? '#EAC879' : '#EFE8D5'}">${p[0]}</span> <span class="serif muted" dir="rtl" style="font-size:18px">${p[1]}</span><div class="muted" style="font-size:14px">${p[2]}</div></div><button class="chip ${S.alarms[i] === 'Off' ? '' : 'on'}" data-a="alarm" data-v="${i}">${S.alarms[i]}</button>${i === np && !S.done[i] ? `<button class="pri" style="height:44px" data-a="logp" data-v="${i}">Log prayer</button>` : ''}</div>`; }).join('')}
+  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(${S.qibla || 0} 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">${S.qibla == null ? 'Qibla' : `Qibla, ${Math.round(S.qibla)}° ${DIRS[Math.round(S.qibla / 45) % 8]}`}</div><div class="muted" style="font-size:14px">${S.qibla == null ? 'Needs your location.' : 'Direction from true north, toward the Kaaba.'}</div></div></div></div>`;
 }
 
 // ---------- quran ----------
@@ -124,12 +150,37 @@ function quranView() {
   <div class="scroll" style="flex:1;min-height:0">${!S.verses && !S.qNote ? '<p class="muted" style="padding:20px 4px">Loading…</p>' : v.map((x, i) => `<button class="vs ${S.playing && S.playV === i + 1 ? 'on' : ''}" data-a="verse" data-v="${i + 1}"><div class="row" style="align-items:flex-start;gap:12px"><span class="muted" style="font-size:12px;width:26px;height:26px;border:1px solid #4B6F5C;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none">${i + 1}</span><div class="ar" lang="ar" style="flex:1;font-size:30px;line-height:1.9">${esc(x[0])}</div></div>${S.qTr && x[1] ? `<div style="margin:4px 0 0 38px;font-size:15px;font-style:italic;color:#D4A64A">${esc(x[1])}</div>` : ''}${!es && x[2] ? `<div style="margin:6px 0 0 38px;font-size:16px;line-height:1.5">${esc(x[2])}</div>` : ''}</button>`).join('')}</div>
   <div class="row line" style="padding:10px 4px;flex:none"><button class="chip" data-a="prev" aria-label="Previous verse">⏮</button><button class="chip ${S.playing ? 'on' : ''}" data-a="play" style="min-width:64px">${S.playing ? 'Pause' : 'Play'}</button><button class="chip" data-a="next" aria-label="Next verse">⏭</button><div class="muted" style="font-size:14px;flex:1">Verse ${S.playV} of ${v.length || 7}<br>Reciter: Mishary Alafasy</div></div></div>`;
 }
+
+const TAF = { en: [169, 168], ar: [16, 15], es: [] };
+async function loadTafsir() {
+  const pl = S.pLang || 'en', i = S.pSrc || 0, id = TAF[pl][i], key = `${S.surah}:${S.qVerse}`;
+  if (!id) return set({ tafText: null, tafNote: 'No published Spanish tafsir is connected yet.' });
+  set({ tafText: null, tafNote: 'Loading…' });
+  try {
+    const j = await fetch(`https://api.quran.com/api/v4/tafsirs/${id}/by_ayah/${key}`).then((r) => r.json());
+    const t = String(j.tafsir.text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    set({ tafText: t, tafNote: `${j.tafsir.resource_name || ''} (via Quran.com)` });
+  } catch (e) { set({ tafText: null, tafNote: 'Could not load tafsir. Check your connection.' }); }
+}
+const HAD = [['eng-muslim', 395, 'Sahih Muslim 395'], ['eng-bukhari', 756, 'Sahih al-Bukhari 756']];
+async function loadHadith() {
+  if (S.hadList) return;
+  const out = [];
+  for (const h of HAD) {
+    try { const j = await fetch(`https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/${h[0]}/${h[1]}.json`).then((r) => r.json()); out.push([h[2], String(j.hadiths[0].text).trim()]); }
+    catch (e) { out.push([h[2], 'Could not load this hadith. Check your connection.']); }
+  }
+  set({ hadList: out });
+}
 const SRC = { en: ['Ibn Kathir', "Ma'arif al-Qur'an"], ar: ['Al-Muyassar', 'Al-Tabari'], es: ['Mokhtasar (QuranEnc)'] };
 function sheetVerse() {
   const n = S.qVerse; if (!n || S.tab !== 2) return '';
   const v = (S.verses || [])[n - 1]; const pl = S.pLang || 'en', src = SRC[pl][S.pSrc || 0] || SRC[pl][0];
-  const body = S.pMode === 'tafsir' ? `<div class="row wrap" style="margin-bottom:12px">${SRC[pl].map((s, i) => `<button class="chip ${i === (S.pSrc || 0) ? 'on' : ''}" data-a="psrc" data-v="${i}">${esc(s)}</button>`).join('')}</div><div style="padding:14px 16px;border:1px solid #234535;border-radius:16px;background:#12261D;font-size:15px" class="muted">The full text of ${esc(src)} for this verse loads here, unedited and with its credit. Not connected yet.</div>`
-    : `<div class="col">${[['Sahih Muslim 395', 'Allah answers His servant after each verse of Al-Fatiha.'], ['Sahih al-Bukhari 756', 'Reciting Al-Fatiha is part of the prayer.']].map((h) => `<div style="padding:14px 16px;border:1px solid #234535;border-radius:16px;background:#12261D"><div class="gold">${h[0]}</div><div style="margin-top:4px">${h[1]}</div><div class="muted" style="font-size:13px;margin-top:6px">Full text loads from the collection (Spanish from HadeethEnc once licensed).</div></div>`).join('')}</div>`;
+  if (S.pMode === 'tafsir' && S.tafFor !== `${pl}${S.pSrc || 0}${S.surah}:${n}`) { S.tafFor = `${pl}${S.pSrc || 0}${S.surah}:${n}`; setTimeout(loadTafsir, 0); }
+  if (S.pMode === 'hadith' && !S.hadList) setTimeout(loadHadith, 0);
+  const box = 'padding:14px 16px;border:1px solid #234535;border-radius:16px;background:#12261D';
+  const body = S.pMode === 'tafsir' ? `<div class="row wrap" style="margin-bottom:12px">${SRC[pl].map((x, i) => `<button class="chip ${i === (S.pSrc || 0) ? 'on' : ''}" data-a="psrc" data-v="${i}">${esc(x)}</button>`).join('')}</div><div style="${box};font-size:15px;line-height:1.6">${S.tafText ? esc(S.tafText) : `<span class="muted">${esc(S.tafNote || 'Loading…')}</span>`}</div>${S.tafText ? `<div class="muted" style="font-size:13px;margin-top:6px">${esc(S.tafNote)}</div>` : ''}`
+    : `<div class="col">${(S.hadList || HAD.map((h) => [h[2], 'Loading…'])).map((h) => `<div style="${box}"><div class="gold">${h[0]}</div><div style="margin-top:4px;line-height:1.5">${esc(h[1])}</div></div>`).join('')}${pl === 'es' ? '<div class="muted" style="font-size:13px">Spanish hadith are not connected yet.</div>' : ''}</div>`;
   return `<div class="scrim"><div class="sheet" role="dialog" aria-label="Tafsir and hadith" style="max-height:80%;display:flex;flex-direction:column"><div class="row" style="justify-content:space-between"><div class="serif gold" style="font-size:26px">${S.surah}:${n}</div><button class="chip" data-a="closeverse">Close</button></div><div class="ar" style="font-size:26px;line-height:1.8;margin:6px 0">${esc(v ? v[0] : '')}</div><div class="row" style="margin:8px 0"><button class="chip ${S.pMode === 'tafsir' ? 'on' : ''}" data-a="pmode" data-v="tafsir" style="flex:1">Tafsir</button><button class="chip ${S.pMode === 'hadith' ? 'on' : ''}" data-a="pmode" data-v="hadith" style="flex:1">Hadith</button></div><div class="row" style="margin-bottom:10px">${[['en', 'English'], ['ar', 'العربية'], ['es', 'Español']].map((l) => `<button class="chip ${pl === l[0] ? 'on' : ''}" data-a="plang" data-v="${l[0]}">${l[1]}</button>`).join('')}</div><div class="scroll" style="min-height:0">${body}</div></div></div>`;
 }
 
@@ -234,7 +285,7 @@ const A = {
   endrate: async () => { set({ rate: '', chat: null, chatOpen: false, reason: '', block: false, sel: null }); await refreshAll(); render(); },
   sosopen: () => set({ sos: 'open', holdHint: '' }), sosclose: () => set({ sos: '' }),
   alarm: (v) => { const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' }, a = S.alarms.slice(); a[+v.v] = nx[a[+v.v]]; set({ alarms: a }); },
-  logasr: () => { const d = S.done.slice(); d[2] = 1; set({ done: d }); },
+  logp: (v) => { const d = S.done.slice(); d[+v] = 1; set({ done: d }); },
   tr: () => set({ qTr: !S.qTr }), qlang: (v) => set({ qLang: v.v }),
   surah: (v) => loadSurah(+v.v),
   verse: (v) => set({ qVerse: +v.v, pMode: 'tafsir', pLang: S.qLang === 'es' ? 'es' : 'en', pSrc: 0 }), closeverse: () => set({ qVerse: null }),
