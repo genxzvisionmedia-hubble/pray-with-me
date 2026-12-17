@@ -137,6 +137,7 @@ function nextPrayer() {
 // ---------- interactive qibla finder ----------
 let qfH = null;
 function qfUpdate(e) {
+  const sv = document.getElementById('qsvg'); if (sv && e.beta != null && e.gamma != null) { const rx = Math.max(-12, Math.min(12, -(e.beta - 30) / 4)), ry = Math.max(-12, Math.min(12, e.gamma / 4)); sv.style.transform = `perspective(700px) rotateX(${rx}deg) rotateY(${ry}deg)`; const g = document.getElementById('qglare'); if (g) g.style.transform = `translate(${(ry * -1.2).toFixed(1)}px,${(rx * -1.2).toFixed(1)}px)`; }
   let h = null;
   if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
   else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) h = (360 - e.alpha) % 360;
@@ -152,30 +153,36 @@ function qfUpdate(e) {
 function qfDial() {
   let tk = '';
   for (let d = 0; d < 360; d += 10) {
-    if (d % 30 === 0) { const r = 119, x = 150 + r * Math.sin(d * Math.PI / 180), y = 150 - r * Math.cos(d * Math.PI / 180); tk += `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="9" fill="#EFE8D5" text-anchor="middle" transform="rotate(${d} ${x.toFixed(1)} ${y.toFixed(1)})">${d}</text>`; }
+    if (false) { const r = 119, x = 150 + r * Math.sin(d * Math.PI / 180), y = 150 - r * Math.cos(d * Math.PI / 180); tk += `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="9" fill="#EFE8D5" text-anchor="middle" transform="rotate(${d} ${x.toFixed(1)} ${y.toFixed(1)})">${d}</text>`; }
     else tk += `<line x1="150" y1="25" x2="150" y2="31" stroke="#B9A269" stroke-width="1.4" transform="rotate(${d} 150 150)"/>`;
   }
   const card = [['N', 0, 15, '#EAC879'], ['E', 90, 15, '#EFE8D5'], ['S', 180, 15, '#EFE8D5'], ['W', 270, 15, '#EFE8D5'], ['NE', 45, 10, '#9DB1A4'], ['SE', 135, 10, '#9DB1A4'], ['SW', 225, 10, '#9DB1A4'], ['NW', 315, 10, '#9DB1A4']]
     .map((c) => { const r = 84, x = 150 + r * Math.sin(c[1] * Math.PI / 180), y = 150 - r * Math.cos(c[1] * Math.PI / 180); return `<text x="${x.toFixed(1)}" y="${(y + c[2] / 3).toFixed(1)}" font-family="Amiri,serif" font-weight="700" font-size="${c[2] + 3}" fill="${c[3]}" text-anchor="middle">${c[0]}</text>`; }).join('');
-  return `<svg viewBox="0 0 300 300" width="300" height="300" style="display:block;margin:14px auto;filter:drop-shadow(0 14px 18px rgba(0,0,0,.55))" aria-label="Qibla compass">
+  return `<svg id="qsvg" viewBox="0 0 300 300" width="300" height="300" style="display:block;margin:14px auto;transform:perspective(700px);filter:drop-shadow(0 18px 22px rgba(0,0,0,.6))" aria-label="Qibla compass">
   <defs>
    <linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6DB93"/><stop offset=".35" stop-color="#C79A3C"/><stop offset=".6" stop-color="#8A6A22"/><stop offset="1" stop-color="#E9C46A"/></linearGradient>
    <radialGradient id="gf" cx=".4" cy=".32" r=".85"><stop offset="0" stop-color="#2B7357"/><stop offset=".6" stop-color="#143A2B"/><stop offset="1" stop-color="#0A1A13"/></radialGradient>
    <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
-   <radialGradient id="gd" cx=".5" cy=".5" r=".5"><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></radialGradient>
+   <filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="3" dy="6" stdDeviation="3.5" flood-color="#000" flood-opacity=".6"/></filter><radialGradient id="gd" cx=".5" cy=".5" r=".5"><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></radialGradient>
   </defs>
-  <circle cx="150" cy="150" r="147" fill="url(#gb)"/><circle cx="150" cy="150" r="128" fill="#0B1712" stroke="#6E5420" stroke-width="2"/>
+  <ellipse cx="150" cy="292" rx="110" ry="9" fill="#000" opacity=".5" style="filter:blur(6px)"/><circle cx="150" cy="150" r="149" fill="#3A2C0E"/><circle cx="150" cy="150" r="147" fill="url(#gb)"/><circle cx="150" cy="150" r="140" fill="none" stroke="#FFF1BF" stroke-opacity=".55" stroke-width="1.5"/><circle cx="150" cy="150" r="144" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="1"/><circle cx="150" cy="150" r="131" fill="none" stroke="#3A2C0E" stroke-opacity=".7" stroke-width="3"/><circle cx="150" cy="150" r="128" fill="#0B1712" stroke="#6E5420" stroke-width="2"/>
   ${tk}
-  <circle cx="150" cy="150" r="108" fill="url(#gf)" stroke="#D4A64A" stroke-width="1.5"/>
+  <circle cx="150" cy="150" r="108" fill="url(#gf)" stroke="#D4A64A" stroke-width="1.5"/><circle cx="150" cy="150" r="108" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="8" style="filter:blur(4px)" clip-path="circle(108px at 150px 150px)"/>
   <circle cx="150" cy="150" r="58" fill="none" stroke="#D4A64A" stroke-opacity=".3"/>
   <path d="M150 62l9 79 79 9-79 9-9 79-9-79-79-9 79-9z" fill="#D4A64A" fill-opacity=".14"/>
-  ${card}
-  <g id="qneedle" style="transform-origin:150px 150px;transform:rotate(${qfH == null ? 0 : qfH}deg);transition:transform .15s linear"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
+  <g id="qneedle" filter="url(#sh)" style="transform-origin:150px 150px;transform:rotate(${qfH == null ? 0 : qfH}deg);transition:transform .15s linear"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
   <circle cx="150" cy="150" r="9" fill="url(#gb)" stroke="#5A4416"/><circle cx="150" cy="150" r="3" fill="#0B1712"/>
-  <g id="qkaaba" style="transform-origin:150px 150px;transform:rotate(${S.qibla || 0}deg)"><rect x="140" y="4" width="20" height="18" rx="2" fill="#141414" stroke="#EAC879" stroke-width="1.2"/><rect x="140" y="9" width="20" height="3.5" fill="#D4A64A"/></g>
+  <g id="qkaaba" filter="url(#sh)" style="transform-origin:150px 150px;transform:rotate(${S.qibla || 0}deg)"><rect x="138" y="2" width="24" height="22" rx="2.5" fill="#101010" stroke="#EAC879" stroke-width="1.4"/><rect x="138" y="8" width="24" height="4" fill="#D4A64A"/><rect x="146" y="14" width="8" height="10" rx="1" fill="#EAC879" opacity=".85"/></g>
   <path d="M143 1h14l-7 9z" fill="#EAC879"/>
   <circle cx="150" cy="150" r="147" fill="url(#gd)"/>
-  <path d="M42 120C48 62 98 24 150 24s102 38 108 96c-30-30-70-44-108-44S72 90 42 120z" fill="url(#gg)" opacity=".55"/>
+  <g id="qglare" style="transition:transform .15s linear">
+   <ellipse cx="150" cy="86" rx="92" ry="52" fill="url(#gg)" opacity=".75"/>
+   <path d="M64 196A100 100 0 0 0 236 196" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="5" stroke-linecap="round" style="filter:blur(2px)"/>
+   <ellipse cx="104" cy="70" rx="22" ry="8" fill="#fff" opacity=".6" transform="rotate(-32 104 70)" style="filter:blur(1.5px)"/>
+   <circle cx="205" cy="228" r="5" fill="#fff" opacity=".35" style="filter:blur(1.5px)"/>
+  </g>
+  <circle cx="150" cy="150" r="108" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/>
+  <circle cx="150" cy="150" r="108" fill="#7FE0B5" opacity=".06"/>
   </svg>`;
 }
 function qfView() {
