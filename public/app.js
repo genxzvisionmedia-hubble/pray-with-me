@@ -135,7 +135,7 @@ function nextPrayer() {
 
 
 // ---------- interactive qibla finder ----------
-let qfH = null;
+let qfH = null, qfA = null;
 function qfUpdate(e) {
   const sv = document.getElementById('qsvg'); if (sv && e.beta != null && e.gamma != null) { const rx = Math.max(-12, Math.min(12, -(e.beta - 30) / 4)), ry = Math.max(-12, Math.min(12, e.gamma / 4)); sv.style.transform = `perspective(700px) rotateX(${rx}deg) rotateY(${ry}deg)`; const g = document.getElementById('qglare'); if (g) g.style.transform = `translate(${(ry * -1.2).toFixed(1)}px,${(rx * -1.2).toFixed(1)}px)`; }
   let h = null;
@@ -143,9 +143,10 @@ function qfUpdate(e) {
   else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) h = (360 - e.alpha) % 360;
   if (h == null || S.qibla == null) return;
   h = (h + (S.decl || 0) + (+L.getItem('pwm_off') || 0) + 360) % 360;
-  qfH = h; const d = ((S.qibla - h + 540) % 360) - 180, ok = Math.abs(d) < 5;
+  if (qfA == null) qfA = h; else qfA += (((h - qfA) % 360 + 540) % 360 - 180) * 0.2;
+  qfH = ((qfA % 360) + 360) % 360; h = qfH; const d = ((S.qibla - h + 540) % 360) - 180, ok = Math.abs(d) < 5;
   const nd = document.getElementById('qneedle'), kb = document.getElementById('qkaaba'), t = document.getElementById('qtxt'), a = kb;
-  if (nd) nd.style.transform = `rotate(${h}deg)`;
+  if (nd) nd.style.transform = `rotate(${qfA}deg)`;
   if (kb) { kb.style.filter = ok ? 'drop-shadow(0 0 8px #EAC879)' : 'none'; }
   if (t) { t.textContent = ok ? 'You are facing the Qibla' : d > 0 ? `Turn right ${Math.round(d)}°` : `Turn left ${Math.round(-d)}°`; t.style.color = ok ? '#EAC879' : '#EFE8D5'; }
 }
@@ -170,7 +171,7 @@ function qfDial() {
   <circle cx="150" cy="150" r="108" fill="url(#gf)" stroke="#D4A64A" stroke-width="1.5"/><circle cx="150" cy="150" r="108" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="8" style="filter:blur(4px)" clip-path="circle(108px at 150px 150px)"/>
   <circle cx="150" cy="150" r="58" fill="none" stroke="#D4A64A" stroke-opacity=".3"/>
   <path d="M150 62l9 79 79 9-79 9-9 79-9-79-79-9 79-9z" fill="#D4A64A" fill-opacity=".14"/>
-  <g id="qneedle" filter="url(#sh)" style="transform-origin:150px 150px;transform:rotate(${qfH == null ? 0 : qfH}deg);transition:transform .15s linear"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
+  <g id="qneedle" filter="url(#sh)" style="transform-origin:150px 150px;transform:rotate(${qfA == null ? 0 : qfA}deg)"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
   <circle cx="150" cy="150" r="9" fill="url(#gb)" stroke="#5A4416"/><circle cx="150" cy="150" r="3" fill="#0B1712"/>
   <g id="qkaaba" filter="url(#sh)" style="transform-origin:150px 150px;transform:rotate(${S.qibla || 0}deg)"><rect x="138" y="2" width="24" height="22" rx="2.5" fill="#101010" stroke="#EAC879" stroke-width="1.4"/><rect x="138" y="8" width="24" height="4" fill="#D4A64A"/><rect x="146" y="14" width="8" height="10" rx="1" fill="#EAC879" opacity=".85"/></g>
   <path d="M143 1h14l-7 9z" fill="#EAC879"/>
@@ -376,13 +377,13 @@ const A = {
   alarm: (v) => { const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' }, a = S.alarms.slice(); a[+v.v] = nx[a[+v.v]]; set({ alarms: a }); },
   qfopen: async () => {
     if (S.qibla == null) await loadTimes();
-    S.qfErr = ''; qfH = null;
+    S.qfErr = ''; qfH = null; qfA = null;
     try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') S.qfErr = 'Compass access was denied. Allow motion and orientation in Settings.'; } } catch (e) { S.qfErr = 'Could not start the compass.'; }
     window.addEventListener('deviceorientationabsolute', qfUpdate, true); window.addEventListener('deviceorientation', qfUpdate, true);
     set({ qf: true });
   },
   qoff: (v) => { L.setItem('pwm_off', String((+L.getItem('pwm_off') || 0) + +v.v)); set({}); },
-  qfclose: () => { window.removeEventListener('deviceorientationabsolute', qfUpdate, true); window.removeEventListener('deviceorientation', qfUpdate, true); qfH = null; set({ qf: false }); },
+  qfclose: () => { window.removeEventListener('deviceorientationabsolute', qfUpdate, true); window.removeEventListener('deviceorientation', qfUpdate, true); qfH = null; qfA = null; set({ qf: false }); },
   logp: (v) => { const d = S.done.slice(); d[+v] = 1; set({ done: d }); },
   tr: () => set({ qTr: !S.qTr }), qlang: (v) => set({ qLang: v.v }),
   surah: (v) => loadSurah(+v.v),
