@@ -144,7 +144,7 @@ function qfUpdate(e) {
   h = (h + (S.decl || 0) + (+L.getItem('pwm_off') || 0) + 360) % 360;
   qfH = h; const d = ((S.qibla - h + 540) % 360) - 180, ok = Math.abs(d) < 5;
   const nd = document.getElementById('qneedle'), kb = document.getElementById('qkaaba'), t = document.getElementById('qtxt'), a = kb;
-  if (nd) nd.style.transform = `rotate(${S.qibla - h}deg)`;
+  if (nd) nd.style.transform = `rotate(${h}deg)`;
   if (kb) { kb.style.filter = ok ? 'drop-shadow(0 0 8px #EAC879)' : 'none'; }
   if (t) { t.textContent = ok ? 'You are facing the Qibla' : d > 0 ? `Turn right ${Math.round(d)}°` : `Turn left ${Math.round(-d)}°`; t.style.color = ok ? '#EAC879' : '#EFE8D5'; }
 }
@@ -170,9 +170,9 @@ function qfDial() {
   <circle cx="150" cy="150" r="58" fill="none" stroke="#D4A64A" stroke-opacity=".3"/>
   <path d="M150 62l9 79 79 9-79 9-9 79-9-79-79-9 79-9z" fill="#D4A64A" fill-opacity=".14"/>
   ${card}
-  <g id="qneedle" style="transform-origin:150px 150px;transform:rotate(${S.qibla || 0}deg);transition:transform .15s linear"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
+  <g id="qneedle" style="transform-origin:150px 150px;transform:rotate(${qfH == null ? 0 : qfH}deg);transition:transform .15s linear"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
   <circle cx="150" cy="150" r="9" fill="url(#gb)" stroke="#5A4416"/><circle cx="150" cy="150" r="3" fill="#0B1712"/>
-  <g id="qkaaba"><rect x="140" y="4" width="20" height="18" rx="2" fill="#141414" stroke="#EAC879" stroke-width="1.2"/><rect x="140" y="9" width="20" height="3.5" fill="#D4A64A"/></g>
+  <g id="qkaaba" style="transform-origin:150px 150px;transform:rotate(${S.qibla || 0}deg)"><rect x="140" y="4" width="20" height="18" rx="2" fill="#141414" stroke="#EAC879" stroke-width="1.2"/><rect x="140" y="9" width="20" height="3.5" fill="#D4A64A"/></g>
   <path d="M143 1h14l-7 9z" fill="#EAC879"/>
   <circle cx="150" cy="150" r="147" fill="url(#gd)"/>
   <path d="M42 120C48 62 98 24 150 24s102 38 108 96c-30-30-70-44-108-44S72 90 42 120z" fill="url(#gg)" opacity=".55"/>
