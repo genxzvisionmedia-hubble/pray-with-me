@@ -121,6 +121,8 @@ async function loadTimes() {
   try {
     const d = new Date(), url = `https://api.aladhan.com/v1/timings/${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}?latitude=${p.lat}&longitude=${p.lng}&method=2`;
     const j = await fetch(url).then((r) => r.json()), t = j.data.timings;
+    fetch(`https://api.aladhan.com/v1/qibla/${p.lat}/${p.lng}`).then((r) => r.json()).then((q) => { if (q && q.data && typeof q.data.direction === 'number') set({ qibla: q.data.direction }); }).catch(() => {});
+    fetch(`https://www.ngdc.noaa.gov/geomag-web/calculators/calculateDeclination?lat1=${p.lat}&lon1=${p.lng}&key=zNEw7&resultFormat=json`).then((r) => r.json()).then((q) => { const d = q && q.result && q.result[0] && q.result[0].declination; if (typeof d === 'number') { S.decl = d; set({ decl: d }); } }).catch(() => {});
     const fmt = (x) => { const [h, m] = x.split(' ')[0].split(':').map(Number); return { m: h * 60 + m, s: `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }; };
     S.tLoading = false;
     set({ times: ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map((k) => fmt(t[k])), qibla: qiblaDeg(p.lat, p.lng), tNote: '' });
@@ -139,6 +141,7 @@ function qfUpdate(e) {
   if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
   else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) h = (360 - e.alpha) % 360;
   if (h == null || S.qibla == null) return;
+  h = (h + (S.decl || 0) + (+L.getItem('pwm_off') || 0) + 360) % 360;
   qfH = h; const d = ((S.qibla - h + 540) % 360) - 180, ok = Math.abs(d) < 5;
   const a = document.getElementById('qarrow'), t = document.getElementById('qtxt'), r = document.getElementById('qring');
   if (a) a.style.transform = `rotate(${S.qibla - h}deg)`;
@@ -152,7 +155,7 @@ function qfView() {
   <div style="position:relative;width:260px;height:260px;margin:18px auto"><div id="qring" style="position:absolute;inset:0;border:2px solid #4B6F5C;border-radius:50%;transition:transform .15s linear"><span class="gold" style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-weight:700">N</span><span class="muted" style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%)">S</span><span class="muted" style="position:absolute;left:10px;top:50%;transform:translateY(-50%)">W</span><span class="muted" style="position:absolute;right:10px;top:50%;transform:translateY(-50%)">E</span></div>
   <svg id="qarrow" viewBox="0 0 100 100" style="position:absolute;inset:0;transition:transform .15s linear;transform:rotate(${S.qibla || 0}deg)"><path d="M50 8l11 40H39z" fill="#EAC879"/><rect x="46" y="48" width="8" height="30" rx="3" fill="#D4A64A" opacity=".5"/><circle cx="50" cy="50" r="5" fill="#EFE8D5"/></svg></div>
   <div id="qtxt" class="serif" style="font-size:24px">${qfH == null ? (S.qfErr ? S.qfErr : 'Hold your phone flat and turn slowly') : ''}</div>
-  <div class="muted" style="font-size:14px;margin-top:6px">${S.qibla == null ? 'Needs your location.' : `Qibla is ${Math.round(S.qibla)}° from north. Move away from metal and magnets for a steady reading.`}</div></div></div>`;
+  <div class="muted" style="font-size:14px;margin-top:6px">${S.qibla == null ? 'Needs your location.' : `Qibla is ${Math.round(S.qibla)}° from north. Move away from metal and magnets for a steady reading.`}</div><div class="muted" style="font-size:13px;margin-top:8px">${S.decl != null ? `Corrected ${S.decl.toFixed(1)}° from magnetic to true north.` : 'Could not get the true-north correction.'}</div><div class="row" style="justify-content:center;margin-top:8px"><button class="chip" data-a="qoff" data-v="-5">-5°</button><span class="muted" style="font-size:14px">Adjust ${+L.getItem('pwm_off') || 0}°</span><button class="chip" data-a="qoff" data-v="5">+5°</button></div></div></div>`;
 }
 
 // ---------- prayer ----------
@@ -341,6 +344,7 @@ const A = {
     window.addEventListener('deviceorientationabsolute', qfUpdate, true); window.addEventListener('deviceorientation', qfUpdate, true);
     set({ qf: true });
   },
+  qoff: (v) => { L.setItem('pwm_off', String((+L.getItem('pwm_off') || 0) + +v.v)); set({}); },
   qfclose: () => { window.removeEventListener('deviceorientationabsolute', qfUpdate, true); window.removeEventListener('deviceorientation', qfUpdate, true); qfH = null; set({ qf: false }); },
   logp: (v) => { const d = S.done.slice(); d[+v] = 1; set({ done: d }); },
   tr: () => set({ qTr: !S.qTr }), qlang: (v) => set({ qLang: v.v }),
