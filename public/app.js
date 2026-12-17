@@ -392,6 +392,21 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 const vq = new URLSearchParams(location.search).get('vouch');
 (async () => {
   if (S.token) { await refreshAll(); if (S.user) { S.entered = true; S.auth = 6; } }
+  if (!S.user) {
+    // Test mode: while no text service is set up, skip sign-in with a private test account made for this phone.
+    try {
+      let id = L.getItem('pwm_dev'); if (!id) { id = String(Math.floor(1e9 + Math.random() * 9e9)); L.setItem('pwm_dev', id); }
+      const phone = '+1999' + id.slice(0, 7), st = await api('POST', '/api/auth/start', { phone });
+      if (st && st.devCode) {
+        const v = await api('POST', '/api/auth/verify', { phone, code: st.devCode });
+        if (v && v.token) {
+          L.setItem('pwm_token', v.token); S.token = v.token; S.user = v.user;
+          if (!v.user.name) { const m = await api('POST', '/api/me', { name: 'Test', gender: 'brother' }); if (m.user) S.user = m.user; }
+          S.gender = S.user.gender; S.school = S.user.school; S.entered = true; await refreshAll(); S.auth = 6;
+        }
+      }
+    } catch (e) {}
+  }
   if (vq && S.user) { const r = await api('POST', '/api/vouch', { for: vq }); S.err = r.error ? '' : ''; history.replaceState(null, '', '/'); }
   render();
 })();
