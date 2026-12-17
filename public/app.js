@@ -131,6 +131,30 @@ function nextPrayer() {
   const i = S.times.findIndex((x) => x.m > m); return i < 0 ? 0 : i;
 }
 
+
+// ---------- interactive qibla finder ----------
+let qfH = null;
+function qfUpdate(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;
+  else if (e.alpha != null && (e.absolute || e.type === 'deviceorientationabsolute')) h = (360 - e.alpha) % 360;
+  if (h == null || S.qibla == null) return;
+  qfH = h; const d = ((S.qibla - h + 540) % 360) - 180, ok = Math.abs(d) < 5;
+  const a = document.getElementById('qarrow'), t = document.getElementById('qtxt'), r = document.getElementById('qring');
+  if (a) a.style.transform = `rotate(${S.qibla - h}deg)`;
+  if (r) r.style.transform = `rotate(${-h}deg)`;
+  if (t) { t.textContent = ok ? 'You are facing the Qibla' : d > 0 ? `Turn right ${Math.round(d)}°` : `Turn left ${Math.round(-d)}°`; t.style.color = ok ? '#EAC879' : '#EFE8D5'; }
+  if (a) a.style.filter = ok ? 'drop-shadow(0 0 14px #EAC879)' : 'none';
+}
+function qfView() {
+  if (!S.qf) return '';
+  return `<div class="scrim"><div class="sheet" role="dialog" aria-label="Qibla finder" style="align-items:center;text-align:center"><div class="row" style="justify-content:space-between;width:100%"><div class="serif gold" style="font-size:26px">Qibla finder</div><button class="chip" data-a="qfclose">Close</button></div>
+  <div style="position:relative;width:260px;height:260px;margin:18px auto"><div id="qring" style="position:absolute;inset:0;border:2px solid #4B6F5C;border-radius:50%;transition:transform .15s linear"><span class="gold" style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-weight:700">N</span><span class="muted" style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%)">S</span><span class="muted" style="position:absolute;left:10px;top:50%;transform:translateY(-50%)">W</span><span class="muted" style="position:absolute;right:10px;top:50%;transform:translateY(-50%)">E</span></div>
+  <svg id="qarrow" viewBox="0 0 100 100" style="position:absolute;inset:0;transition:transform .15s linear;transform:rotate(${S.qibla || 0}deg)"><path d="M50 8l11 40H39z" fill="#EAC879"/><rect x="46" y="48" width="8" height="30" rx="3" fill="#D4A64A" opacity=".5"/><circle cx="50" cy="50" r="5" fill="#EFE8D5"/></svg></div>
+  <div id="qtxt" class="serif" style="font-size:24px">${qfH == null ? (S.qfErr ? S.qfErr : 'Hold your phone flat and turn slowly') : ''}</div>
+  <div class="muted" style="font-size:14px;margin-top:6px">${S.qibla == null ? 'Needs your location.' : `Qibla is ${Math.round(S.qibla)}° from north. Move away from metal and magnets for a steady reading.`}</div></div></div>`;
+}
+
 // ---------- prayer ----------
 function prayerView() {
   if (!S.times && !S.tNote && !S.tLoading) loadTimes();
@@ -138,8 +162,8 @@ function prayerView() {
   const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' };
   return `<div class="scroll" style="flex:1;padding-top:10px"><div class="muted">${new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</div><div class="serif gold" style="font-size:34px;margin:6px 0 2px">${S.done.filter(Boolean).length} of 5 prayed today</div><div class="muted" style="font-size:14px;margin-bottom:8px">Only you see this. ${S.tLoading ? 'Finding your prayer times…' : S.tNote ? esc(S.tNote) : 'Times for your location.'}</div>
   ${PRAYERS.map((p0, i) => { const p = [p0[0], p0[1], S.times ? S.times[i].s : '—']; return `<div class="row line" style="min-height:72px;gap:12px"><span class="pd ${S.done[i] ? 'done' : i === np ? 'now' : ''}"></span><div style="flex:1"><span class="serif" style="font-size:24px;color:${i === np && !S.done[i] ? '#EAC879' : '#EFE8D5'}">${p[0]}</span> <span class="serif muted" dir="rtl" style="font-size:18px">${p[1]}</span><div class="muted" style="font-size:14px">${p[2]}</div></div><button class="chip ${S.alarms[i] === 'Off' ? '' : 'on'}" data-a="alarm" data-v="${i}">${S.alarms[i]}</button>${i === np && !S.done[i] ? `<button class="pri" style="height:44px" data-a="logp" data-v="${i}">Log prayer</button>` : ''}</div>`; }).join('')}
-  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(${S.qibla || 0} 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">${S.qibla == null ? 'Qibla' : `Qibla, ${Math.round(S.qibla)}° ${DIRS[Math.round(S.qibla / 45) % 8]}`}</div><div class="muted" style="font-size:14px">${S.qibla == null ? 'Needs your location.' : 'Direction from true north, toward the Kaaba.'}</div></div></div>
-  <div class="lbl" style="margin-top:14px">Mosques near you</div>${(S.osm || []).slice(0, 8).map((m) => `<a class="row line" style="min-height:56px;color:inherit;text-decoration:none" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lng}#map=17/${m.lat}/${m.lng}"><div style="flex:1">${esc(m.name)}</div><div class="muted" style="font-size:14px">${(m.m / 1609).toFixed(1)} mi</div></a>`).join('') || `<p class="muted" style="font-size:14px">${S.mLoading ? 'Looking for mosques…' : esc(S.mNote || 'Turn on location to see mosques.')}</p>`}<p class="muted" style="font-size:12px">Mosque data from OpenStreetMap contributors.</p></div>`;
+  <div class="row line" style="padding:14px 4px;gap:14px"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="#D4A64A" stroke-opacity=".55"/><path d="M22 6l5 16H17z" fill="#EAC879" transform="rotate(${S.qibla || 0} 22 22)"/><circle cx="22" cy="22" r="2.5" fill="#EFE8D5"/></svg><div><div class="serif" style="font-size:20px">${S.qibla == null ? 'Qibla' : `Qibla, ${Math.round(S.qibla)}° ${DIRS[Math.round(S.qibla / 45) % 8]}`}</div><div class="muted" style="font-size:14px">${S.qibla == null ? 'Needs your location.' : 'Direction from true north, toward the Kaaba.'}</div></div><button class="pri" data-a="qfopen" style="margin-left:auto;height:44px">Open finder</button></div>
+  <div class="lbl" style="margin-top:14px">Mosques near you</div>${(S.osm || []).slice(0, 8).map((m) => `<a class="row line" style="min-height:56px;color:inherit;text-decoration:none" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${m.lat}&mlon=${m.lng}#map=17/${m.lat}/${m.lng}"><div style="flex:1">${esc(m.name)}</div><div class="muted" style="font-size:14px">${(m.m / 1609).toFixed(1)} mi</div></a>`).join('') || `<p class="muted" style="font-size:14px">${S.mLoading ? 'Looking for mosques…' : esc(S.mNote || 'Turn on location to see mosques.')}</p>`}<p class="muted" style="font-size:12px">Mosque data from OpenStreetMap contributors.</p></div>${qfView()}`;
 }
 
 // ---------- quran ----------
@@ -310,6 +334,14 @@ const A = {
   endrate: async () => { set({ rate: '', chat: null, chatOpen: false, reason: '', block: false, sel: null }); await refreshAll(); render(); },
   sosopen: () => set({ sos: 'open', holdHint: '' }), sosclose: () => set({ sos: '' }),
   alarm: (v) => { const nx = { Alert: 'Adhan', Adhan: 'Off', Off: 'Alert' }, a = S.alarms.slice(); a[+v.v] = nx[a[+v.v]]; set({ alarms: a }); },
+  qfopen: async () => {
+    if (S.qibla == null) await loadTimes();
+    S.qfErr = ''; qfH = null;
+    try { if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') { const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') S.qfErr = 'Compass access was denied. Allow motion and orientation in Settings.'; } } catch (e) { S.qfErr = 'Could not start the compass.'; }
+    window.addEventListener('deviceorientationabsolute', qfUpdate, true); window.addEventListener('deviceorientation', qfUpdate, true);
+    set({ qf: true });
+  },
+  qfclose: () => { window.removeEventListener('deviceorientationabsolute', qfUpdate, true); window.removeEventListener('deviceorientation', qfUpdate, true); qfH = null; set({ qf: false }); },
   logp: (v) => { const d = S.done.slice(); d[+v] = 1; set({ done: d }); },
   tr: () => set({ qTr: !S.qTr }), qlang: (v) => set({ qLang: v.v }),
   surah: (v) => loadSurah(+v.v),
