@@ -107,7 +107,7 @@ route('GET', '/api/radar', (c) => {
       if (c.user.audience === 'sisters' && u.gender !== 'sister') continue;
       const b = blur(p, uid);
       if (dist(me, b) > HALF_MILE) continue;
-      const m = Object.assign(pub(u), offset(me, b), { mi: (dist(me, b) / 1609).toFixed(1) });
+      const m = Object.assign(pub(u), offset(me, b), { mi: (dist(me, b) / 1609).toFixed(1), friend: (db.friends[c.user.id] || []).includes(uid) });
       if (p.pin && p.pin.exp > Date.now()) { const bp = blur(p.pin, uid + 'pin'); m.pin = offset(me, bp); }
       out.members.push(m);
     }
