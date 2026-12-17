@@ -143,17 +143,45 @@ function qfUpdate(e) {
   if (h == null || S.qibla == null) return;
   h = (h + (S.decl || 0) + (+L.getItem('pwm_off') || 0) + 360) % 360;
   qfH = h; const d = ((S.qibla - h + 540) % 360) - 180, ok = Math.abs(d) < 5;
-  const a = document.getElementById('qarrow'), t = document.getElementById('qtxt'), r = document.getElementById('qring');
-  if (a) a.style.transform = `rotate(${S.qibla - h}deg)`;
-  if (r) r.style.transform = `rotate(${-h}deg)`;
+  const nd = document.getElementById('qneedle'), kb = document.getElementById('qkaaba'), t = document.getElementById('qtxt'), a = kb;
+  if (nd) nd.style.transform = `rotate(${S.qibla - h}deg)`;
+  if (kb) { kb.style.filter = ok ? 'drop-shadow(0 0 8px #EAC879)' : 'none'; }
   if (t) { t.textContent = ok ? 'You are facing the Qibla' : d > 0 ? `Turn right ${Math.round(d)}°` : `Turn left ${Math.round(-d)}°`; t.style.color = ok ? '#EAC879' : '#EFE8D5'; }
-  if (a) a.style.filter = ok ? 'drop-shadow(0 0 14px #EAC879)' : 'none';
+}
+
+function qfDial() {
+  let tk = '';
+  for (let d = 0; d < 360; d += 10) {
+    if (d % 30 === 0) { const r = 119, x = 150 + r * Math.sin(d * Math.PI / 180), y = 150 - r * Math.cos(d * Math.PI / 180); tk += `<text x="${x.toFixed(1)}" y="${(y + 3).toFixed(1)}" font-size="9" fill="#EFE8D5" text-anchor="middle" transform="rotate(${d} ${x.toFixed(1)} ${y.toFixed(1)})">${d}</text>`; }
+    else tk += `<line x1="150" y1="25" x2="150" y2="31" stroke="#B9A269" stroke-width="1.4" transform="rotate(${d} 150 150)"/>`;
+  }
+  const card = [['N', 0, 15, '#EAC879'], ['E', 90, 15, '#EFE8D5'], ['S', 180, 15, '#EFE8D5'], ['W', 270, 15, '#EFE8D5'], ['NE', 45, 10, '#9DB1A4'], ['SE', 135, 10, '#9DB1A4'], ['SW', 225, 10, '#9DB1A4'], ['NW', 315, 10, '#9DB1A4']]
+    .map((c) => { const r = 84, x = 150 + r * Math.sin(c[1] * Math.PI / 180), y = 150 - r * Math.cos(c[1] * Math.PI / 180); return `<text x="${x.toFixed(1)}" y="${(y + c[2] / 3).toFixed(1)}" font-family="Amiri,serif" font-weight="700" font-size="${c[2] + 3}" fill="${c[3]}" text-anchor="middle">${c[0]}</text>`; }).join('');
+  return `<svg viewBox="0 0 300 300" width="300" height="300" style="display:block;margin:14px auto;filter:drop-shadow(0 14px 18px rgba(0,0,0,.55))" aria-label="Qibla compass">
+  <defs>
+   <linearGradient id="gb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F6DB93"/><stop offset=".35" stop-color="#C79A3C"/><stop offset=".6" stop-color="#8A6A22"/><stop offset="1" stop-color="#E9C46A"/></linearGradient>
+   <radialGradient id="gf" cx=".4" cy=".32" r=".85"><stop offset="0" stop-color="#2B7357"/><stop offset=".6" stop-color="#143A2B"/><stop offset="1" stop-color="#0A1A13"/></radialGradient>
+   <linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+   <radialGradient id="gd" cx=".5" cy=".5" r=".5"><stop offset=".72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".45"/></radialGradient>
+  </defs>
+  <circle cx="150" cy="150" r="147" fill="url(#gb)"/><circle cx="150" cy="150" r="128" fill="#0B1712" stroke="#6E5420" stroke-width="2"/>
+  ${tk}
+  <circle cx="150" cy="150" r="108" fill="url(#gf)" stroke="#D4A64A" stroke-width="1.5"/>
+  <circle cx="150" cy="150" r="58" fill="none" stroke="#D4A64A" stroke-opacity=".3"/>
+  <path d="M150 62l9 79 79 9-79 9-9 79-9-79-79-9 79-9z" fill="#D4A64A" fill-opacity=".14"/>
+  ${card}
+  <g id="qneedle" style="transform-origin:150px 150px;transform:rotate(${S.qibla || 0}deg);transition:transform .15s linear"><path d="M150 46l11 104h-22z" fill="#EAC879" stroke="#8A6A22" stroke-width=".8"/><path d="M150 254l11-104h-22z" fill="#1B1B1B" stroke="#000" stroke-width=".8"/></g>
+  <circle cx="150" cy="150" r="9" fill="url(#gb)" stroke="#5A4416"/><circle cx="150" cy="150" r="3" fill="#0B1712"/>
+  <g id="qkaaba"><rect x="140" y="4" width="20" height="18" rx="2" fill="#141414" stroke="#EAC879" stroke-width="1.2"/><rect x="140" y="9" width="20" height="3.5" fill="#D4A64A"/></g>
+  <path d="M143 1h14l-7 9z" fill="#EAC879"/>
+  <circle cx="150" cy="150" r="147" fill="url(#gd)"/>
+  <path d="M42 120C48 62 98 24 150 24s102 38 108 96c-30-30-70-44-108-44S72 90 42 120z" fill="url(#gg)" opacity=".55"/>
+  </svg>`;
 }
 function qfView() {
   if (!S.qf) return '';
   return `<div class="scrim"><div class="sheet" role="dialog" aria-label="Qibla finder" style="align-items:center;text-align:center"><div class="row" style="justify-content:space-between;width:100%"><div class="serif gold" style="font-size:26px">Qibla finder</div><button class="chip" data-a="qfclose">Close</button></div>
-  <div style="position:relative;width:260px;height:260px;margin:18px auto"><div id="qring" style="position:absolute;inset:0;border:2px solid #4B6F5C;border-radius:50%;transition:transform .15s linear"><span class="gold" style="position:absolute;top:6px;left:50%;transform:translateX(-50%);font-weight:700">N</span><span class="muted" style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%)">S</span><span class="muted" style="position:absolute;left:10px;top:50%;transform:translateY(-50%)">W</span><span class="muted" style="position:absolute;right:10px;top:50%;transform:translateY(-50%)">E</span></div>
-  <svg id="qarrow" viewBox="0 0 100 100" style="position:absolute;inset:0;transition:transform .15s linear;transform:rotate(${S.qibla || 0}deg)"><path d="M50 8l11 40H39z" fill="#EAC879"/><rect x="46" y="48" width="8" height="30" rx="3" fill="#D4A64A" opacity=".5"/><circle cx="50" cy="50" r="5" fill="#EFE8D5"/></svg></div>
+  ${qfDial()}
   <div id="qtxt" class="serif" style="font-size:24px">${qfH == null ? (S.qfErr ? S.qfErr : 'Hold your phone flat and turn slowly') : ''}</div>
   <div class="muted" style="font-size:14px;margin-top:6px">${S.qibla == null ? 'Needs your location.' : `Qibla is ${Math.round(S.qibla)}° from north. Move away from metal and magnets for a steady reading.`}</div><div class="muted" style="font-size:13px;margin-top:8px">${S.decl != null ? `Corrected ${S.decl.toFixed(1)}° from magnetic to true north.` : 'Could not get the true-north correction.'}</div><div class="row" style="justify-content:center;margin-top:8px"><button class="chip" data-a="qoff" data-v="-5">-5°</button><span class="muted" style="font-size:14px">Adjust ${+L.getItem('pwm_off') || 0}°</span><button class="chip" data-a="qoff" data-v="5">+5°</button></div></div></div>`;
 }
